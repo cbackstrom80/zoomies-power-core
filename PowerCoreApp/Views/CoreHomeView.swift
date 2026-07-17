@@ -1,0 +1,248 @@
+import SwiftUI
+
+struct CoreHomeView: View {
+    @EnvironmentObject private var game: GameState
+    @EnvironmentObject private var ble: BLEManager
+    let startRide: () -> Void
+    @State private var showingConnection = false
+
+    private var accent: Color { Color(hex: game.profile.type.accentHex) }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                PowerCoreBackground()
+                ScrollView {
+                    VStack(spacing: 16) {
+                        header
+                        coreHero
+                        energyCard
+                        missionCard
+                        nearbyCard
+                        actionRow
+                        PrototypeBanner()
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 28)
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showingConnection) {
+                DeviceConnectView()
+            }
+            .sheet(item: $game.nearbyCore) { encounter in
+                EncounterSheet(encounter: encounter)
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("POWER CORE")
+                    .font(.caption.bold())
+                    .tracking(3)
+                    .foregroundStyle(PowerCoreTheme.orange)
+                Text(game.profile.name.uppercased())
+                    .font(PowerCoreTheme.displayFont(30))
+                Text(game.profile.type.rawValue)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.64))
+            }
+            Spacer()
+            Button { showingConnection = true } label: {
+                StatusPill(
+                    title: connectionTitle,
+                    systemImage: connectionIcon,
+                    color: connectionColor
+                )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, 12)
+    }
+
+    private var coreHero: some View {
+        VStack(spacing: 0) {
+            CoreArtView(type: game.profile.type, size: 265)
+            Text(game.profile.type.tagline.uppercased())
+                .font(.caption2.bold())
+                .tracking(1.8)
+                .foregroundStyle(accent)
+        }
+    }
+
+    private var energyCard: some View {
+        NeonCard(accent: accent) {
+            VStack(spacing: 14) {
+                HStack {
+                    Label("CORE ENERGY", systemImage: "bolt.fill")
+                        .font(.caption.bold())
+                        .tracking(1.1)
+                        .foregroundStyle(accent)
+                    Spacer()
+                    Text("\(Int(game.profile.energyProgress * 100))%")
+                        .font(PowerCoreTheme.displayFont(24, weight: .bold))
+                }
+                EnergyBar(progress: game.profile.energyProgress, color: accent)
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("LEVEL \(game.profile.level)")
+                            .font(.headline.bold())
+                        Text("\(game.profile.energy) / \(game.profile.energyToNextLevel) ENERGY")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.58))
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(String(format: "%.1f KM", game.profile.totalDistanceMeters / 1000))
+                            .font(.headline.bold())
+                        Text("\(game.profile.rideStreakDays) DAY STREAK")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.58))
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var missionCard: some View {
+        if let mission = game.missions.first(where: { !$0.isComplete }) {
+            NeonCard(accent: PowerCoreTheme.cosmicViolet) {
+                VStack(alignment: .leading, spacing: 11) {
+                    HStack {
+                        Text("TODAY'S TRANSMISSION")
+                            .font(.caption.bold())
+                            .tracking(1.3)
+                            .foregroundStyle(PowerCoreTheme.cosmicViolet)
+                        Spacer()
+                        Text("+\(mission.rewardEnergy) XP")
+                            .font(.caption.bold())
+                    }
+                    Text(mission.title)
+                        .font(.title3.bold())
+                    Text(mission.story)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.66))
+                    EnergyBar(progress: mission.progressFraction, color: PowerCoreTheme.cosmicViolet)
+                    Text(mission.progressLabel.uppercased())
+                        .font(.caption2.bold())
+                        .foregroundStyle(.white.opacity(0.54))
+                }
+            }
+        }
+    }
+
+    private var nearbyCard: some View {
+        Button { game.simulateEncounter() } label: {
+            NeonCard(accent: PowerCoreTheme.energyBlue) {
+                HStack(spacing: 13) {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.title2)
+                        .foregroundStyle(PowerCoreTheme.energyBlue)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("NEARBY CORE")
+                            .font(.caption.bold())
+                            .tracking(1)
+                            .foregroundStyle(PowerCoreTheme.energyBlue)
+                        Text("3 riders broadcasting nearby")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.68))
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 12) {
+            Button(action: startRide) {
+                Label("START RIDE", systemImage: "bicycle")
+            }
+            .buttonStyle(PrimaryGlowButtonStyle(color: accent))
+
+            Button { game.simulateEncounter() } label: {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.title3.bold())
+                    .foregroundStyle(PowerCoreTheme.cosmicViolet)
+                    .frame(width: 54, height: 54)
+                    .background(PowerCoreTheme.cosmicViolet.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(PowerCoreTheme.cosmicViolet.opacity(0.35)))
+            }
+        }
+    }
+
+    private var connectionTitle: String {
+        switch ble.connectionState {
+        case .connected: return "Connected"
+        case .scanning, .connecting, .discoveringServices: return "Connecting"
+        case .bluetoothOff: return "Bluetooth Off"
+        default: return "Connect"
+        }
+    }
+
+    private var connectionIcon: String {
+        switch ble.connectionState {
+        case .connected: return "dot.radiowaves.left.and.right"
+        case .bluetoothOff: return "bolt.slash"
+        default: return "link"
+        }
+    }
+
+    private var connectionColor: Color {
+        switch ble.connectionState {
+        case .connected: return PowerCoreTheme.toxicGreen
+        case .bluetoothOff: return PowerCoreTheme.alert
+        default: return PowerCoreTheme.energyBlue
+        }
+    }
+}
+
+struct EncounterSheet: View {
+    @EnvironmentObject private var game: GameState
+    let encounter: CoreEncounter
+    @Environment(\.dismiss) private var dismiss
+    @State private var resonating = false
+
+    var body: some View {
+        ZStack {
+            PowerCoreBackground()
+            VStack(spacing: 18) {
+                Capsule().fill(.white.opacity(0.25)).frame(width: 44, height: 5)
+                Text("CORE RESONANCE")
+                    .font(.caption.bold())
+                    .tracking(3)
+                    .foregroundStyle(PowerCoreTheme.cosmicViolet)
+                CoreArtView(type: encounter.remoteCoreType, size: 230)
+                    .scaleEffect(resonating ? 1.06 : 1)
+                Text("\(encounter.remoteCoreName.uppercased()) DETECTED")
+                    .font(PowerCoreTheme.displayFont(28))
+                    .multilineTextAlignment(.center)
+                Text("Two meteor shards are close enough to restore part of the original signal.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.68))
+                HStack(spacing: 12) {
+                    MetricTile(title: "Signal", value: "\(encounter.signalStrength)%", systemImage: "wave.3.right", color: PowerCoreTheme.cosmicViolet)
+                    MetricTile(title: "Bonus", value: "+\(encounter.energyEarned)", systemImage: "bolt.fill", color: PowerCoreTheme.orange)
+                }
+                Button {
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.65)) { resonating = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        game.acceptEncounter()
+                        dismiss()
+                    }
+                } label: {
+                    Label("RESONATE", systemImage: "antenna.radiowaves.left.and.right")
+                }
+                .buttonStyle(PrimaryGlowButtonStyle(color: PowerCoreTheme.cosmicViolet))
+            }
+            .padding()
+        }
+        .presentationDetents([.large])
+    }
+}
