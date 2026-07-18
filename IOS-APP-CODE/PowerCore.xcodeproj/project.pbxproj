@@ -29,6 +29,9 @@
 	928682EBFB266C21CFB14282 /* RideModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FCD27125CE0E7F47B0EBCE6 /* RideModeView.swift */; };
 	32C2AA0CA6A2980D37B044C0 /* SoundLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0412D6988354E7FB57608D /* SoundLibraryView.swift */; };
 	32E5EEF2B74426D94D975E5D /* StoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D34416D0B913E28C636CA9A /* StoreView.swift */; };
+	31F9424973F33810D5D15D08 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7548A8BC8B64C5E57EF5703 /* APIClient.swift */; };
+	12103F2F0ED585273E7EE9BA /* AccountManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AEC5D14355151D259BCFBCC /* AccountManager.swift */; };
+	ED291678B6356B16D7E08124 /* KeychainSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E84F546C2BAB8588BCAAD590 /* KeychainSessionStore.swift */; };
 	7E4B4BFCA0C20D0973929416 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 84DAA7E6172AFCE3681F5B78 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -56,6 +59,9 @@
 	9FCD27125CE0E7F47B0EBCE6 /* RideModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/RideModeView.swift"; sourceTree = "<group>"; };
 	6B0412D6988354E7FB57608D /* SoundLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/SoundLibraryView.swift"; sourceTree = "<group>"; };
 	6D34416D0B913E28C636CA9A /* StoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/StoreView.swift"; sourceTree = "<group>"; };
+	B7548A8BC8B64C5E57EF5703 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Networking/APIClient.swift"; sourceTree = "<group>"; };
+	2AEC5D14355151D259BCFBCC /* AccountManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/AccountManager.swift"; sourceTree = "<group>"; };
+	E84F546C2BAB8588BCAAD590 /* KeychainSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/KeychainSessionStore.swift"; sourceTree = "<group>"; };
 	84DAA7E6172AFCE3681F5B78 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Resources/Assets.xcassets"; sourceTree = "<group>"; };
 	44369AA166C5E05DF5ECFAFB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Resources/Info.plist"; sourceTree = "<group>"; };
 	EF08083D31DCFA99F9445B81 /* PowerCore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PowerCore.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -105,6 +111,9 @@
 			9FCD27125CE0E7F47B0EBCE6 /* RideModeView.swift */,
 			6B0412D6988354E7FB57608D /* SoundLibraryView.swift */,
 			6D34416D0B913E28C636CA9A /* StoreView.swift */,
+			B7548A8BC8B64C5E57EF5703 /* APIClient.swift */,
+			2AEC5D14355151D259BCFBCC /* AccountManager.swift */,
+			E84F546C2BAB8588BCAAD590 /* KeychainSessionStore.swift */,
 			84DAA7E6172AFCE3681F5B78 /* Assets.xcassets */,
 			44369AA166C5E05DF5ECFAFB /* Info.plist */,
 		);
@@ -204,6 +213,9 @@
 			928682EBFB266C21CFB14282 /* RideModeView.swift in Sources */,
 			32C2AA0CA6A2980D37B044C0 /* SoundLibraryView.swift in Sources */,
 			32E5EEF2B74426D94D975E5D /* StoreView.swift in Sources */,
+			31F9424973F33810D5D15D08 /* APIClient.swift in Sources */,
+			12103F2F0ED585273E7EE9BA /* AccountManager.swift in Sources */,
+			ED291678B6356B16D7E08124 /* KeychainSessionStore.swift in Sources */,
 		);
 		runOnlyForDeploymentPostprocessing = 0;
 	};
