@@ -68,6 +68,14 @@
 #define PITCH_MIN  1.0f   // minimum pitch = original sample speed (always audible)
 #define PITCH_MAX  1.8f   // fast speed = higher pitch
 
+// Movement click tick rate range (see AUDIO_CLICK_TIER_TABLE in
+// audio_samples.h, from tools/wav_to_c.py's tier-group support) — a
+// discrete click repeats at this rate while in motion, with the loudness
+// tier chosen from speed_norm. Same linear-interpolation shape as
+// PITCH_MIN/PITCH_MAX above.
+#define TICK_PERIOD_MAX_MS  400   // slowest tick rate (just barely in motion)
+#define TICK_PERIOD_MIN_MS  100   // fastest tick rate (top intensity)
+
 // IMU is read at 50Hz (every 20ms). Audio runs at 16kHz independently.
 #define IMU_PERIOD_US       20000UL
 
@@ -91,6 +99,13 @@ float    bump_pitch      = 1.0f;
 float    loop_pos        = 0.0f;   // position in the speed loop (fractional sample index)
 float    loop_pitch      = 1.0f;
 uint32_t last_bump_ms    = 0;      // millis() when the last bump fired (cooldown)
+
+// Movement click tick state — bump still preempts this, same as it
+// preempts the (now unused, kept in place) speed loop. See AUDIO_CLICK_TIER_TABLE.
+float    tick_pos          = -1.0f;  // <0 = no tick playing; >=0 = position in current tier's sample
+float    tick_period_ms    = TICK_PERIOD_MAX_MS;
+uint32_t next_tick_due_ms  = 0;
+uint32_t current_tick_tier = 0;      // which AUDIO_CLICK_TIER_TABLE entry is currently playing
 
 // BLE — Power Core custom GATT service (see FirmwareContract/).
 BLEService        ble_powercore_svc = BLEService(POWERCORE_SERVICE_UUID);
@@ -166,15 +181,23 @@ static void audio_tick() {
     }
   }
 
-  // Speed loop — plays when in motion, silence when still
-  if (in_motion) {
-    uint32_t idx = (uint32_t)loop_pos % AUDIO_SPEED_LOOP_LEN;
-    output_sample(AUDIO_SPEED_LOOP[idx]);
-    loop_pos += loop_pitch;
-    if (loop_pos >= AUDIO_SPEED_LOOP_LEN) loop_pos -= AUDIO_SPEED_LOOP_LEN;
-  } else {
-    analogWrite(SPEAKER_PIN, 128);  // mid-point = silence for PWM audio
+  // Movement click — a discrete tick at a rate/loudness set by speed_norm
+  // in imu_update(), rather than the old continuous speed loop. Silence
+  // between ticks and at rest, matching the source clips' own character
+  // (short percussive transients, not a drone).
+  if (tick_pos >= 0.0f) {
+    const int16_t* samples = AUDIO_CLICK_TIER_TABLE[current_tick_tier];
+    uint32_t len = AUDIO_CLICK_TIER_LEN_TABLE[current_tick_tier];
+    uint32_t idx = (uint32_t)tick_pos;
+    if (idx < len) {
+      output_sample(samples[idx]);
+      tick_pos += 1.0f;  // native pitch -- loudness alone carries intensity
+      return;
+    } else {
+      tick_pos = -1.0f;
+    }
   }
+  analogWrite(SPEAKER_PIN, 128);  // mid-point = silence for PWM audio
 }
 
 #else
@@ -223,12 +246,23 @@ static void imu_update() {
   // Update audio pitch from speed
   loop_pitch = PITCH_MIN + (PITCH_MAX - PITCH_MIN) * speed_norm;
 
+  // Movement click rate — faster ticks at higher intensity, same
+  // interpolation shape as loop_pitch above.
+  tick_period_ms = TICK_PERIOD_MAX_MS - (TICK_PERIOD_MAX_MS - TICK_PERIOD_MIN_MS) * speed_norm;
+
   // Trigger bump sound — dynamic threshold + cooldown prevents machine-gunning
   uint32_t now_ms = millis();
   if (bump && bump_pos < 0.0f && (now_ms - last_bump_ms) > BUMP_COOLDOWN_MS) {
     bump_pos      = 0.0f;
     bump_pitch    = constrain((g - g_smooth) * 2.0f, 0.8f, 2.5f);
     last_bump_ms  = now_ms;
+  }
+
+  // Trigger the next movement click, tier chosen from current intensity.
+  if (in_motion && tick_pos < 0.0f && now_ms >= next_tick_due_ms) {
+    current_tick_tier = (uint32_t)(speed_norm * (AUDIO_CLICK_TIER_COUNT - 1) + 0.5f);
+    tick_pos = 0.0f;
+    next_tick_due_ms = now_ms + (uint32_t)tick_period_ms;
   }
 
   // LED: flash on bump, blink faster with speed, off at rest

@@ -18,6 +18,7 @@ Install dependency if needed: pip3 install scipy numpy
 """
 
 import os
+import re
 import wave
 import struct
 import sys
@@ -28,6 +29,13 @@ OUTPUT_HDR = os.path.join(os.path.dirname(__file__), '..', 'src', 'audio_samples
 EXPECTED_RATE     = 16000
 EXPECTED_CHANNELS = 1
 EXPECTED_WIDTH    = 2  # bytes = 16-bit
+
+# Files matching <prefix>_<NN>.wav where 2+ files share the same prefix
+# (e.g. click_tier_00.wav .. click_tier_24.wav) get an extra lookup table
+# emitted after their individual arrays -- AUDIO_<PREFIX>_TABLE/_LEN_TABLE/
+# _COUNT -- so firmware code can pick a tier by index instead of needing
+# one hardcoded symbol name per tier.
+TIER_PATTERN = re.compile(r'^(.+)_(\d+)\.wav$', re.IGNORECASE)
 
 def wav_to_array(filepath):
     """Read a WAV file and return (sample_rate, list of int16 samples)."""
@@ -80,6 +88,10 @@ def main():
     lines.append(f"#define AUDIO_SAMPLE_RATE {EXPECTED_RATE}")
     lines.append("")
 
+    # prefix -> list of (index, cname), collected as we go so tier tables
+    # can be emitted after all individual arrays.
+    tier_groups = {}
+
     for fname in wav_files:
         fpath = os.path.join(AUDIO_DIR, fname)
         cname = make_c_name(fname)
@@ -97,6 +109,31 @@ def main():
             chunk = samples[i:i+16]
             lines.append("  " + ", ".join(str(s) for s in chunk) + ",")
 
+        lines.append("};")
+        lines.append("")
+
+        match = TIER_PATTERN.match(fname)
+        if match:
+            prefix = match.group(1)
+            index = int(match.group(2))
+            tier_groups.setdefault(prefix, []).append((index, cname))
+
+    for prefix, members in tier_groups.items():
+        if len(members) < 2:
+            continue  # not actually a tier set -- a lone "foo_1.wav" stays a plain array
+        members.sort(key=lambda m: m[0])
+        table_name = 'AUDIO_' + prefix.upper().replace('-', '_').replace(' ', '_')
+        count = len(members)
+
+        print(f"Tier group '{prefix}': {count} members -> {table_name}_TABLE")
+
+        lines.append(f"// Tier lookup table for {prefix}_*.wav ({count} tiers)")
+        lines.append(f"#define {table_name}_COUNT {count}")
+        lines.append(f"static const int16_t* const {table_name}_TABLE[{table_name}_COUNT] = {{")
+        lines.append("  " + ", ".join(cname for _, cname in members) + ",")
+        lines.append("};")
+        lines.append(f"static const uint32_t {table_name}_LEN_TABLE[{table_name}_COUNT] = {{")
+        lines.append("  " + ", ".join(f"{cname}_LEN" for _, cname in members) + ",")
         lines.append("};")
         lines.append("")
 
