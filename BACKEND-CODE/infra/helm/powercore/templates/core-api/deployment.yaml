@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "powercore.fullname" . }}-core-api
+  labels:
+    {{- include "powercore.labels" . | nindent 4 }}
+    app: {{ include "powercore.fullname" . }}-core-api
+spec:
+  replicas: {{ .Values.coreApi.replicas }}
+  selector:
+    matchLabels:
+      app: {{ include "powercore.fullname" . }}-core-api
+  template:
+    metadata:
+      labels:
+        app: {{ include "powercore.fullname" . }}-core-api
+    spec:
+      # Migrations run here, not as a separate Helm hook Job: a hook Job
+      # runs in the pre-install phase, strictly *before* any of the
+      # release's normal resources (including the Postgres StatefulSet
+      # itself) are even created -- there'd be nothing to connect to yet.
+      # initContainers instead run right before each core-api pod's own
+      # main container starts, once Postgres is independently up.
+      initContainers:
+        - name: wait-for-postgres
+          image: {{ .Values.postgres.image }}
+          command:
+            - sh
+            - -c
+            - until pg_isready -h {{ include "powercore.fullname" . }}-postgres -U {{ .Values.postgres.user }}; do sleep 2; done
+        - name: migrate
+          image: "{{ .Values.coreApi.image.repository }}:{{ .Values.coreApi.image.tag }}"
+          imagePullPolicy: {{ .Values.coreApi.image.pullPolicy }}
+          command: ["node", "dist/migrate.js"]
+          envFrom:
+            - configMapRef:
+                name: {{ include "powercore.fullname" . }}-config
+            - secretRef:
+                name: {{ include "powercore.fullname" . }}-secrets
+      containers:
+        - name: core-api
+          image: "{{ .Values.coreApi.image.repository }}:{{ .Values.coreApi.image.tag }}"
+          imagePullPolicy: {{ .Values.coreApi.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.coreApi.port }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "powercore.fullname" . }}-config
+            - secretRef:
+                name: {{ include "powercore.fullname" . }}-secrets
+          readinessProbe:
+            httpGet: { path: /readyz, port: {{ .Values.coreApi.port }} }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: {{ .Values.coreApi.port }} }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            {{- toYaml .Values.coreApi.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "powercore.fullname" . }}-core-api
+  labels:
+    {{- include "powercore.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: {{ include "powercore.fullname" . }}-core-api
+  ports:
+    - port: 80
+      targetPort: {{ .Values.coreApi.port }}

@@ -1,0 +1,14 @@
+{{- if .Values.postgres.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "powercore.fullname" . }}-postgres
+  labels:
+    {{- include "powercore.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: {{ include "powercore.fullname" . }}-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+{{- end }}

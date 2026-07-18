@@ -1,0 +1,74 @@
+# Shared defaults across all environments. Environment-specific values
+# (replica counts, image tags, whether in-cluster datastores are enabled,
+# hostnames) live in values-dev.yaml / values-staging.yaml / values-prod.yaml
+# and are layered on top with `-f values.yaml -f values-<env>.yaml`.
+
+coreApi:
+  image:
+    repository: powercore/core-api
+    tag: dev
+    pullPolicy: IfNotPresent
+  replicas: 1
+  port: 8080
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+coreWorker:
+  # Nightly entitlement reconciliation -- same image as coreApi, different
+  # command (see templates/core-worker/cronjob-reconcile.yaml).
+  schedule: "0 4 * * *" # 4am daily
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 250m, memory: 256Mi }
+
+ingress:
+  enabled: false
+  className: nginx
+  host: api.dev.powercore.toys
+  tls: false
+
+# In-cluster dev datastores. Set all three to enabled: false in
+# values-staging.yaml/values-prod.yaml once real managed Postgres/Redis/S3
+# are wired in via the `external*` values below -- the app only ever reads
+# DATABASE_URL / REDIS_URL / STORAGE_* env vars, never which mode it's in.
+postgres:
+  enabled: true
+  image: postgres:16-alpine
+  storageSize: 2Gi
+  database: powercore
+  user: powercore
+  # Dev-only plaintext default -- values-prod.yaml must override this via
+  # a real secret reference (external-secrets/sealed-secrets), never a
+  # plaintext value in a committed file.
+  password: powercore-dev-only
+
+redis:
+  enabled: true
+  image: redis:7-alpine
+
+minio:
+  enabled: true
+  image: minio/minio:latest
+  storageSize: 5Gi
+  accessKey: powercore
+  secretKey: powercore-dev-only
+  bucket: powercore-assets
+
+# Non-secret app config, injected as env vars into coreApi/coreWorker.
+app:
+  appleClientId: com.powercore.toys.app
+  appleBundleId: com.powercore.toys.app
+  appleSandbox: "true"
+
+# Secrets -- dev-only plaintext defaults here so `helm install` works out
+# of the box on OrbStack with zero setup. values-staging.yaml/values-prod.yaml
+# must override every one of these via a real secret manager reference,
+# never a plaintext value in a committed file. See
+# PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md §6.4 for the full secrets inventory.
+secrets:
+  sessionJwtSecret: change-me-dev-only
+  internalServiceToken: change-me-dev-only
+  appleIssuerId: ""
+  appleKeyId: ""
+  applePrivateKey: ""

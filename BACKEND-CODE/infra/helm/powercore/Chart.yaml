@@ -1,0 +1,13 @@
+apiVersion: v2
+name: powercore
+description: >
+  Power Core backend: core-api (accounts, catalog, entitlements) and
+  core-worker (nightly entitlement reconciliation), plus self-contained
+  dev datastores (Postgres, Redis, MinIO). See
+  PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md. No external chart dependencies
+  on purpose -- Postgres/Redis/MinIO are plain StatefulSets/Deployments
+  here for a simple, reliable local dev story; production swaps them for
+  managed services via values-prod.yaml, never a template change.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

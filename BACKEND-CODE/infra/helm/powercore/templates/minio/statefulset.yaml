@@ -1,0 +1,94 @@
+{{- if .Values.minio.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "powercore.fullname" . }}-minio
+  labels:
+    {{- include "powercore.labels" . | nindent 4 }}
+    app: {{ include "powercore.fullname" . }}-minio
+spec:
+  serviceName: {{ include "powercore.fullname" . }}-minio
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "powercore.fullname" . }}-minio
+  template:
+    metadata:
+      labels:
+        app: {{ include "powercore.fullname" . }}-minio
+    spec:
+      containers:
+        - name: minio
+          image: {{ .Values.minio.image }}
+          args: ["server", "/data", "--console-address", ":9001"]
+          ports:
+            - containerPort: 9000
+            - containerPort: 9001
+          envFrom:
+            - secretRef:
+                name: {{ include "powercore.fullname" . }}-minio-secret
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /minio/health/ready
+              port: 9000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.minio.storageSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "powercore.fullname" . }}-minio
+  labels:
+    {{- include "powercore.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: {{ include "powercore.fullname" . }}-minio
+  ports:
+    - name: api
+      port: 9000
+      targetPort: 9000
+    - name: console
+      port: 9001
+      targetPort: 9001
+---
+# One-shot Job: creates the app's bucket on first install (MinIO doesn't
+# auto-create buckets). Runs the mc (MinIO Client) image, waits for the
+# server, then `mc mb --ignore-existing` -- safe to re-run on every upgrade.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "powercore.fullname" . }}-minio-bucket-init
+  labels:
+    {{- include "powercore.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "1"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: mc
+          image: minio/mc:latest
+          command:
+            - /bin/sh
+            - -c
+            - |
+              until mc alias set local http://{{ include "powercore.fullname" . }}-minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do sleep 2; done
+              mc mb --ignore-existing local/{{ .Values.minio.bucket }}
+          envFrom:
+            - secretRef:
+                name: {{ include "powercore.fullname" . }}-minio-secret
+{{- end }}

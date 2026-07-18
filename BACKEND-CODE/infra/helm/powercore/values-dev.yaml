@@ -1,0 +1,12 @@
+# Local OrbStack overlay. values.yaml's defaults are already dev-shaped
+# (in-cluster Postgres/Redis/MinIO enabled, 1 replica, plaintext dev
+# secrets) -- this file exists mostly to establish the per-environment
+# pattern described in PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md §6.5, and
+# for anything that's genuinely dev-only.
+ingress:
+  enabled: false
+
+coreApi:
+  image:
+    tag: dev
+    pullPolicy: IfNotPresent

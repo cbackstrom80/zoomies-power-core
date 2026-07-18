@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "powercore.fullname" . }}-config
+  labels:
+    {{- include "powercore.labels" . | nindent 4 }}
+data:
+  PORT: {{ .Values.coreApi.port | quote }}
+  APPLE_CLIENT_ID: {{ .Values.app.appleClientId | quote }}
+  APPLE_BUNDLE_ID: {{ .Values.app.appleBundleId | quote }}
+  APPLE_SANDBOX: {{ .Values.app.appleSandbox | quote }}
+  STORAGE_ENDPOINT: "http://{{ include "powercore.fullname" . }}-minio:9000"
+  STORAGE_REGION: "us-east-1"
+  STORAGE_BUCKET: {{ .Values.minio.bucket | quote }}
+  STORAGE_FORCE_PATH_STYLE: "true"

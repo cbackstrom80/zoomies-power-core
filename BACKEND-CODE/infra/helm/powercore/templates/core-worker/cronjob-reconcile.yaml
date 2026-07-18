@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "powercore.fullname" . }}-reconcile-entitlements
+  labels:
+    {{- include "powercore.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.coreWorker.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: reconcile
+              image: "{{ .Values.coreApi.image.repository }}:{{ .Values.coreApi.image.tag }}"
+              imagePullPolicy: {{ .Values.coreApi.image.pullPolicy }}
+              command: ["node", "dist/worker.js"]
+              envFrom:
+                - configMapRef:
+                    name: {{ include "powercore.fullname" . }}-config
+                - secretRef:
+                    name: {{ include "powercore.fullname" . }}-secrets
+              resources:
+                {{- toYaml .Values.coreWorker.resources | nindent 16 }}
