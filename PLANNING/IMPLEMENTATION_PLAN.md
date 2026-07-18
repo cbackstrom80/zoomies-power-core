@@ -24,7 +24,7 @@ The physical product creates the magic. The app preserves identity, progression,
 
 **Goal:** validate the story, interface, and delight loop immediately.
 
-1. Follow `GET_APP_ON_IPHONE.md`.
+1. Follow `../IOS-APP-CODE/GET_APP_ON_IPHONE.md`.
 2. Run onboarding with a child without explaining it first.
 3. Observe whether they understand:
    - the shard chose a rider;
@@ -38,26 +38,37 @@ The physical product creates the magic. The app preserves identity, progression,
 
 ## Phase 1 - Fix the nRF52840 Sense motion foundation
 
-The uploaded `nrf52840-motion` project currently reads a generic LIS3DH-style device at I2C address `0x19`. The XIAO nRF52840 Sense onboard IMU is not represented by that register map. Do not tune thresholds until the correct onboard sensor driver and device-tree binding are working.
+**Status: the driver-correctness half of this phase is already done.** The
+firmware now living at `../DEVICE-FIRMWARE/src/main.cpp` (PlatformIO +
+Arduino framework) already uses Seeed's own `LSM6DS3` library — the correct
+onboard IMU driver for this board — with working vibration-RMS speed/bump
+detection. The original concern this phase was written against (a generic
+LIS3DH-style register map at I2C `0x19` not matching the XIAO Sense's actual
+onboard IMU) describes a different, earlier spike that's now preserved for
+history at `../DEVICE-FIRMWARE/legacy/nrf52840-zephyr-motion/` and isn't
+part of the active firmware. See `../DEVICE-FIRMWARE/README.md` for the
+full review notes from pulling this firmware into this repo.
 
-Recommended sequence:
+What's left of this phase is tuning and field validation, not a driver
+rewrite:
 
-1. Confirm the exact XIAO nRF52840 Sense revision and onboard IMU model.
-2. Use the Zephyr sensor driver and device-tree node for that IMU rather than manual register reads.
-3. Print acceleration and gyroscope values over serial.
-4. Establish three motion states:
-   - dormant;
-   - moving;
-   - high-energy motion.
-5. Add impact-candidate detection as an event log only, not a safety alert.
-6. Drive the integrated-amplifier speaker board with simple wake, charge, and impact-candidate sounds.
-7. Verify battery behavior and sleep current.
+1. Verify the current `BUMP_*`/`VIB_*` thresholds in `src/main.cpp` against
+   real bike/scooter mounting, not just desk testing.
+2. Confirm three motion states read cleanly from the existing
+   vibration-RMS signal: dormant, moving, high-energy motion.
+3. Add impact-candidate detection as an event log only, not a safety alert.
+4. Verify battery behavior and sleep current.
 
 **Exit criteria:** the toy reliably wakes when mounted to a bike or scooter, remains quiet at rest, and does not false-trigger continuously from normal handling.
 
 ## Phase 2 - Implement the Power Core BLE service
 
-Use `FirmwareContract/POWERCORE_BLE_PROTOCOL.md` as the contract between firmware and iOS.
+**Status: not started — this is the next real gap.** `../DEVICE-FIRMWARE/src/main.cpp`
+has no BLE code at all today; nothing implements the contract below yet.
+See `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` §4 for how this phase
+gates both firmware OTA and sound-pack-over-BLE delivery.
+
+Use `../FirmwareContract/POWERCORE_BLE_PROTOCOL.md` as the contract between firmware and iOS.
 
 Minimum firmware service:
 
@@ -165,6 +176,12 @@ For the integrated-amplifier speaker board:
 
 ## Phase 6 - Account and backend
 
+**See `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` for the full architecture
+and phased build-out** — K8s deployment, the PowerCore Store (toys and
+sound), agentic product support, and the entitlement-reconciliation and
+OTA-delivery mechanics this phase implies. The summary below is the
+original product-level framing that plan was written to satisfy.
+
 Do not build a full social network first. A minimal backend should provide:
 
 - parent account;
@@ -215,7 +232,8 @@ Until then, use the exact prototype disclaimer already displayed in the app.
 
 ### Days 3-5
 
-- Correct the XIAO Sense IMU integration.
+- Tune the existing XIAO Sense IMU thresholds against real mounting (the
+  driver integration itself is already correct — see Phase 1).
 - Produce serial motion telemetry.
 - Trigger wake sound and LED behavior.
 
