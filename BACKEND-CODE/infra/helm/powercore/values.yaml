@@ -60,6 +60,10 @@ app:
   appleClientId: com.powercore.toys.app
   appleBundleId: com.powercore.toys.app
   appleSandbox: "true"
+  # Where Stripe Checkout redirects after payment -- point at
+  # WEB-APP-CODE's pages once they exist; override per environment.
+  stripeSuccessUrl: "http://localhost:8081/order-success"
+  stripeCancelUrl: "http://localhost:8081/order-cancelled"
 
 # Secrets -- dev-only plaintext defaults here so `helm install` works out
 # of the box on OrbStack with zero setup. values-staging.yaml/values-prod.yaml
@@ -72,3 +76,5 @@ secrets:
   appleIssuerId: ""
   appleKeyId: ""
   applePrivateKey: ""
+  stripeSecretKey: ""
+  stripeWebhookSecret: ""

@@ -89,6 +89,29 @@ export function requireAccount(req: Request, res: Response, next: NextFunction) 
   }
 }
 
+/**
+ * Like requireAccount, but never rejects -- attaches req.accountId when a
+ * valid session token is present, otherwise just moves on. Used for guest
+ * checkout: buying a physical toy shouldn't require an account, but a
+ * buyer who happens to already be signed in (e.g. from the iOS app)
+ * should still have their order linked to it.
+ */
+export function optionalAccount(req: Request, _res: Response, next: NextFunction) {
+  const secret = process.env.SESSION_JWT_SECRET;
+  const header = req.header("authorization");
+  const token = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : undefined;
+  if (secret && token) {
+    try {
+      const payload = jwt.verify(token, secret, { algorithms: [SESSION_JWT_ALG] }) as jwt.JwtPayload;
+      if (typeof payload.accountId === "string") req.accountId = payload.accountId;
+    } catch {
+      // Invalid/expired token on an optional-auth route: proceed as guest
+      // rather than failing the request.
+    }
+  }
+  next();
+}
+
 /** Requires the static internal-service bearer token -- support-agent-api only. */
 export function requireInternalService(req: Request, res: Response, next: NextFunction) {
   const expected = process.env.INTERNAL_SERVICE_TOKEN;

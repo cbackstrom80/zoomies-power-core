@@ -1,8 +1,8 @@
 # Power Core Backend
 
-`core-api` (accounts, catalog, entitlements) plus a self-contained Helm
-chart (Postgres, Redis, MinIO, core-api, and a nightly entitlement-
-reconciliation CronJob). Implements Phase 0-1 of
+`core-api` (accounts, catalog, entitlements, physical-toy orders) plus a
+self-contained Helm chart (Postgres, Redis, MinIO, core-api, and a nightly
+entitlement-reconciliation CronJob). Implements Phase 0-2 of
 `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md`. This has been built and
 deployed for real against a local OrbStack Kubernetes cluster as part of
 writing it — the steps below are exactly what was run, not aspirational.
@@ -15,12 +15,30 @@ infra/helm/powercore/  Helm chart: Postgres, Redis, MinIO, core-api,
                         core-worker (nightly reconciliation CronJob)
 ```
 
-Not included yet: `support-agent-api` (Phase 6), toy/order commerce
-(Phase 2), Redis is deployed but nothing in `core-api` uses it yet (queue
-processing is currently just an idempotent Postgres upsert behind a unique
-constraint — see `entitlements.ts` — simpler than standing up a
-BullMQ-backed queue for the traffic volume this actually has right now;
-revisit if that changes).
+Not included yet: `support-agent-api` (Phase 6). Redis is deployed but
+nothing in `core-api` uses it yet (webhook processing for both Apple and
+Stripe is an idempotent Postgres upsert behind a unique constraint —
+simpler than standing up a BullMQ-backed queue for the traffic volume this
+actually has right now; revisit if that changes).
+
+## Physical-toy orders (Stripe)
+
+Payment provider is **Stripe Checkout** (hosted page) — chosen over
+Stripe Elements (this service should never touch raw card data) or a full
+platform like Shopify (the storefront is `WEB-APP-CODE`'s landing page,
+not something bought wholesale). `POST /v1/orders/checkout` supports
+guest checkout on purpose: buying a toy shouldn't require creating a
+Power Core account. To actually test the payment flow (not just the
+routes' validation/auth behavior, which works without this):
+
+1. Create a [Stripe](https://dashboard.stripe.com) account, grab test-mode
+   keys from `dashboard.stripe.com/test/apikeys` for `STRIPE_SECRET_KEY`.
+2. Run `stripe listen --forward-to localhost:8080/v1/webhooks/stripe`
+   (Stripe CLI) locally, or create a webhook endpoint in the dashboard
+   pointed at your deployment — either way, use the signing secret it
+   gives you for `STRIPE_WEBHOOK_SECRET`.
+3. Point `STRIPE_SUCCESS_URL`/`STRIPE_CANCEL_URL` at real pages once
+   `WEB-APP-CODE` has order-confirmation pages to redirect to.
 
 ## Local setup (OrbStack)
 
@@ -101,3 +119,19 @@ didn't catch:
 All three are fixed in the current code; flagged here as a reminder that
 "looks right" and "actually runs" are different bars, especially for
 infra code that's rarely unit-tested end to end.
+
+Adding Stripe orders caught two more of exactly this shape:
+
+4. An unscoped `express.raw()` for the webhook's signature check would
+   have consumed every request's body stream before `express.json()` ever
+   ran — breaking JSON parsing on every other route in the process, not
+   just the webhook. Fixed by scoping the raw parser to the exact
+   `/v1/webhooks/stripe` path.
+5. Mounting the webhook's sub-router at `/v1/webhooks/stripe` while that
+   router also declared the same full path internally would have required
+   a client to POST to `/v1/webhooks/stripe/v1/webhooks/stripe`. Fixed by
+   making the sub-router's own route `/` — Express strips the mount
+   prefix before routing into a sub-router, so re-declaring it doubles up.
+
+Both were caught by actually redeploying and curling the new endpoints,
+not by reading the code back.

@@ -489,9 +489,37 @@ Developer Program membership, App Store Connect API key, and the "Sign in
 with Apple" capability added in Xcode (checklist in `StoreManager.swift`'s
 header comment) — none of which exist in this environment.
 
-**Phase 2 — Physical toy commerce.** `catalog` (toy SKUs), `orders`
-(cart/checkout — needs a payment-provider decision, e.g. Stripe, genuinely
-open), shipping status, `core-worker` fulfillment. *Demonstrable: place a
+**Phase 2 — Physical toy commerce. Code complete, verified live on
+OrbStack, not end-to-end tested** (no real Stripe account in this
+environment — same shape of gap as Phase 1's Apple credentials).
+Payment-provider decision made: **Stripe Checkout** (hosted page), not
+Stripe Elements or a full platform like Shopify — this service never
+touches raw card data, and the storefront itself is `WEB-APP-CODE`'s
+landing page rather than something bought wholesale. `catalog_toys`,
+`orders`, `order_items` migrated in; `GET /v1/catalog/toys` is
+deliberately public (unlike the sound-pack catalog, browsing physical
+toys shouldn't require an account); `POST /v1/orders/checkout` supports
+**guest checkout** on purpose — buying a toy shouldn't force account
+creation — optionally linking to an account if the buyer has a valid
+session. Order status reconciled via a `checkout.session.completed` /
+`charge.refunded` webhook, never created by it, so a retried delivery is
+a safe no-op re-application.
+
+Rebuilding and redeploying this to OrbStack to verify it surfaced two
+real Express + Stripe bugs, both fixed: an unscoped `express.raw()` for
+the webhook's signature check would have consumed every request's body
+stream before `express.json()` ever ran, breaking JSON parsing on every
+other route in the file (fixed by scoping the raw parser to the exact
+webhook path); and mounting a sub-router at `/v1/webhooks/stripe` while
+that router also declared the same full path internally would have
+required a client to POST to `/v1/webhooks/stripe/v1/webhooks/stripe`
+(fixed by making the sub-router's route `/`, since Express strips the
+mount prefix before routing into it). Verified live: public catalog
+returns real seed data, checkout correctly 400s on an unknown toy id
+before ever calling Stripe, `/v1/orders` correctly 401s signed-out, and
+the webhook correctly 400s on a missing/invalid signature rather than
+crashing — all exactly as designed, just not the real Stripe payment
+flow itself. *Demonstrable, pending Stripe test-mode credentials: place a
 sandbox order end-to-end, watch it move through statuses.*
 
 **Phase 3 — Firmware BLE bring-up.** The hinge point: implement the Power

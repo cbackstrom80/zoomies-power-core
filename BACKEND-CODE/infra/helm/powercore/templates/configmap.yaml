@@ -9,6 +9,8 @@ data:
   APPLE_CLIENT_ID: {{ .Values.app.appleClientId | quote }}
   APPLE_BUNDLE_ID: {{ .Values.app.appleBundleId | quote }}
   APPLE_SANDBOX: {{ .Values.app.appleSandbox | quote }}
+  STRIPE_SUCCESS_URL: {{ .Values.app.stripeSuccessUrl | quote }}
+  STRIPE_CANCEL_URL: {{ .Values.app.stripeCancelUrl | quote }}
   STORAGE_ENDPOINT: "http://{{ include "powercore.fullname" . }}-minio:9000"
   STORAGE_REGION: "us-east-1"
   STORAGE_BUCKET: {{ .Values.minio.bucket | quote }}
