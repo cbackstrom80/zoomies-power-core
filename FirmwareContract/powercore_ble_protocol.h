@@ -11,6 +11,17 @@
 #define POWERCORE_DEVICE_INFO_UUID "7A0A0005-8B3D-4F6E-9C2A-1E5B6D7F0001"
 #define POWERCORE_LIVE_STATUS_UUID "7A0A0006-8B3D-4F6E-9C2A-1E5B6D7F0001"
 #define POWERCORE_ENCOUNTER_EVENT_UUID "7A0A0007-8B3D-4F6E-9C2A-1E5B6D7F0001"
+// Core Voices (synthesized, not sample-based -- see PLANNING plan doc
+// "Core Voices — Unlockable Synthesized Sounds"): read/write, selects
+// which VOICE_TABLE index plays. Firmware rejects a write for an index
+// not present in the unlocked-voices bitmap (see below) and leaves the
+// active voice unchanged.
+#define POWERCORE_ACTIVE_VOICE_UUID "7A0A0008-8B3D-4F6E-9C2A-1E5B6D7F0001"
+// Write-only 8-byte bitmap (bit N = voice index N unlocked), sent by the
+// phone after syncing purchases and on every reconnect. No cryptographic
+// proof of entitlement -- same trust model as the rest of this contract,
+// appropriate for a kids' toy rather than a DRM system.
+#define POWERCORE_VOICE_ENTITLEMENTS_UUID "7A0A0009-8B3D-4F6E-9C2A-1E5B6D7F0001"
 
 enum powercore_status_flags {
     POWERCORE_FLAG_IN_MOTION = 1u << 0,

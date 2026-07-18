@@ -43,6 +43,8 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var discoveredDevices: [CBPeripheral] = []
     @Published private(set) var connectedPeripheral: CBPeripheral?
     @Published private(set) var activeSlot: PowerCoreBLE.SoundSlot?
+    /// Currently selected Core Voice (0-34), read back from the device.
+    @Published private(set) var activeVoice: Int?
     @Published private(set) var liveStatus: PowerCoreBLE.LiveStatus?
     /// Raw bytes behind the latest `liveStatus`, kept alongside the decoded
     /// value so WatchConnectivity relaying (see PhoneConnectivitySession)
@@ -68,6 +70,8 @@ final class BLEManager: NSObject, ObservableObject {
     private var deviceInfoChar: CBCharacteristic?
     private var liveStatusChar: CBCharacteristic?
     private var encounterEventChar: CBCharacteristic?
+    private var activeVoiceChar: CBCharacteristic?
+    private var voiceEntitlementsChar: CBCharacteristic?
 
     private var negotiatedChunkSize = PowerCoreBLE.defaultChunkSize
     private var pendingUpload: PendingUpload?
@@ -202,6 +206,36 @@ final class BLEManager: NSObject, ObservableObject {
     func setActiveSlot(_ slot: PowerCoreBLE.SoundSlot) {
         guard let char = activeSoundChar, let peripheral = connectedPeripheral else { return }
         peripheral.writeValue(Data([slot.rawValue]), for: char, type: .withResponse)
+    }
+
+    // MARK: - Core Voices
+
+    /// Selects a Core Voice (0-34). The firmware silently ignores this if
+    /// the voice isn't in the device's unlocked-voices bitmap — call
+    /// `syncVoiceEntitlements(_:)` first if a purchase just completed.
+    func setActiveVoice(_ voiceIndex: Int) {
+        guard voiceIndex >= 0, voiceIndex < PowerCoreBLE.voiceCount,
+              let char = activeVoiceChar, let peripheral = connectedPeripheral else { return }
+        peripheral.writeValue(Data([UInt8(voiceIndex)]), for: char, type: .withResponse)
+    }
+
+    /// Pushes the full set of voice indices this account owns as an
+    /// 8-byte little-endian bitmap (bit N = voice N unlocked). Called
+    /// once after the catalog refreshes and on every successful connect,
+    /// so the toy stays current even if a purchase happened while
+    /// disconnected. The firmware always keeps its free voices unlocked
+    /// regardless of what's sent here.
+    func syncVoiceEntitlements(_ ownedVoiceIndices: Set<Int>) {
+        guard let char = voiceEntitlementsChar, let peripheral = connectedPeripheral else { return }
+        var bitmap: UInt64 = 0
+        for index in ownedVoiceIndices where index >= 0 && index < 64 {
+            bitmap |= (1 << UInt64(index))
+        }
+        var bytes = [UInt8](repeating: 0, count: 8)
+        for i in 0..<8 {
+            bytes[i] = UInt8((bitmap >> (8 * i)) & 0xFF)
+        }
+        peripheral.writeValue(Data(bytes), for: char, type: .withResponse)
     }
 
     // MARK: - Audio upload
@@ -343,11 +377,14 @@ extension BLEManager: CBCentralManagerDelegate {
             deviceInfoChar = nil
             liveStatusChar = nil
             encounterEventChar = nil
+            activeVoiceChar = nil
+            voiceEntitlementsChar = nil
             pendingPairingInfo = nil
             connectedDeviceInfo = nil
             liveStatus = nil
             rawLiveStatusData = nil
             encounterEvent = nil
+            activeVoice = nil
             pendingUpload = nil
             transferState = .idle
             reconnectByScanTarget = nil
@@ -403,6 +440,11 @@ extension BLEManager: CBPeripheralDelegate {
                 case PowerCoreBLE.encounterEventUUID:
                     encounterEventChar = characteristic
                     peripheral.setNotifyValue(true, for: characteristic)
+                case PowerCoreBLE.activeVoiceUUID:
+                    activeVoiceChar = characteristic
+                    peripheral.readValue(for: characteristic)
+                case PowerCoreBLE.voiceEntitlementsUUID:
+                    voiceEntitlementsChar = characteristic
                 default:
                     break
                 }
@@ -463,6 +505,10 @@ extension BLEManager: CBPeripheralDelegate {
             case PowerCoreBLE.encounterEventUUID:
                 if let event = PowerCoreBLE.EncounterEvent(data: data) {
                     encounterEvent = event
+                }
+            case PowerCoreBLE.activeVoiceUUID:
+                if let raw = data.first {
+                    activeVoice = Int(raw)
                 }
             default:
                 break

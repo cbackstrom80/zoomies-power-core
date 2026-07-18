@@ -43,6 +43,21 @@ enum PowerCoreBLE {
     /// has remained near another shard long enough to resonate.
     static let encounterEventUUID = CBUUID(string: "7A0A0007-8B3D-4F6E-9C2A-1E5B6D7F0001")
 
+    /// Read/Write: which Core Voice (real-time synthesized, see
+    /// DEVICE-FIRMWARE's VOICE_TABLE) is currently selected, 0-34. The
+    /// firmware rejects a write for a voice not present in the unlocked-
+    /// voices bitmap and leaves the active voice unchanged.
+    static let activeVoiceUUID = CBUUID(string: "7A0A0008-8B3D-4F6E-9C2A-1E5B6D7F0001")
+
+    /// Write-only 8-byte bitmap (bit N = voice index N unlocked). Sent
+    /// after syncing purchases and on every connect so the toy always has
+    /// a current view, even if a purchase happened while disconnected.
+    static let voiceEntitlementsUUID = CBUUID(string: "7A0A0009-8B3D-4F6E-9C2A-1E5B6D7F0001")
+
+    /// Total number of Core Voices, including index 0 (the free
+    /// click-tier engine). Matches VOICE_COUNT in DEVICE-FIRMWARE/src/main.cpp.
+    static let voiceCount = 36
+
     // MARK: - Transfer protocol
 
     /// Recommended chunk payload size before ATT/L2CAP overhead.

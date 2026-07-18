@@ -60,6 +60,25 @@ struct ContentView: View {
         }
         .onReceive(locationManager.$isActivelyTracking) { gameState.isGPSTrackingActive = $0 }
         .onReceive(locationManager.distanceDeltaPublisher) { gameState.addRideDistance($0) }
+        .task { await storeManager.loadCatalog() }
+        .onChange(of: storeManager.catalog) { _, _ in syncVoiceEntitlements() }
+        .onChange(of: bleManager.connectionState) { _, state in
+            if case .connected = state { syncVoiceEntitlements() }
+        }
+    }
+
+    /// Pushes every voice this account owns (built-in + purchased) to the
+    /// toy as a bitmap, so it enforces the unlock even offline. Triggered
+    /// whenever the catalog refreshes or a new connection completes --
+    /// either could mean the toy's current bitmap is stale.
+    private func syncVoiceEntitlements() {
+        let ownedVoiceIndices = Set(
+            storeManager.catalog
+                .filter { $0.owned && $0.packType == "voice" }
+                .compactMap { $0.voiceIndex }
+        )
+        guard !ownedVoiceIndices.isEmpty else { return }
+        bleManager.syncVoiceEntitlements(ownedVoiceIndices)
     }
 
     private var mainTabs: some View {
@@ -76,6 +95,10 @@ struct ContentView: View {
                 .tag(AppTab.archive)
                 .tabItem { Label("Cores", systemImage: "cube.fill") }
 
+            SoundLibraryView()
+                .tag(AppTab.sounds)
+                .tabItem { Label("Sounds", systemImage: "waveform") }
+
             MissionsView()
                 .tag(AppTab.missions)
                 .tabItem { Label("Missions", systemImage: "flag.fill") }
@@ -91,7 +114,7 @@ struct ContentView: View {
 }
 
 enum AppTab: Hashable {
-    case home, ride, archive, missions, guardian
+    case home, ride, archive, sounds, missions, guardian
 }
 
 #Preview { ContentView() }

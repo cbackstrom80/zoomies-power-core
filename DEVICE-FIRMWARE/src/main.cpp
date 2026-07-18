@@ -5,6 +5,7 @@
 
 #include <Arduino.h>
 #include <bluefruit.h>
+#include <math.h>
 #include "LSM6DS3.h"
 #include "Wire.h"
 
@@ -76,6 +77,15 @@
 #define TICK_PERIOD_MAX_MS  400   // slowest tick rate (just barely in motion)
 #define TICK_PERIOD_MIN_MS  100   // fastest tick rate (top intensity)
 
+// Core Voices — see PLANNING plan doc "Core Voices — Unlockable
+// Synthesized Sounds". Voice 0 is the free click-tier engine above
+// (PCM, unchanged); voices 1..35 are real-time synthesized (VOICE_TABLE
+// below) and gated by g_unlocked_voices_bitmap. 5 voices ship unlocked
+// by default: 0 (click_tier_engine), 1 (rocket_core), 2 (dragon_core),
+// 9 (ion_engine), 26 (heartbeat_core) — bits 0,1,2,9,26.
+#define VOICE_COUNT 36
+#define VOICE_DEFAULT_UNLOCKED_BITMAP 0x4000207ULL
+
 // IMU is read at 50Hz (every 20ms). Audio runs at 16kHz independently.
 #define IMU_PERIOD_US       20000UL
 
@@ -107,11 +117,34 @@ float    tick_period_ms    = TICK_PERIOD_MAX_MS;
 uint32_t next_tick_due_ms  = 0;
 uint32_t current_tick_tier = 0;      // which AUDIO_CLICK_TIER_TABLE entry is currently playing
 
+// Core Voices — which voice is selected and which the toy is entitled to
+// play. Bump still preempts voice playback exactly like it preempts the
+// click-tier engine. See VOICE_TABLE below and synth_tick().
+volatile uint8_t  g_active_voice            = 0;  // default: free click-tier engine
+volatile uint64_t g_unlocked_voices_bitmap  = VOICE_DEFAULT_UNLOCKED_BITMAP;
+
+// Voice synthesis runtime state (only one voice plays at a time). Each
+// oscillator/LFO has its own phase accumulator (wrapped 0..1, not raw
+// elapsed time) so long uptimes never lose floating-point precision the
+// way naively computing sin(2*pi*f*t) from a growing t would.
+float    voice_phase         = 0.0f;
+float    voice_phase_detune  = 0.0f;
+float    voice_phase_sub     = 0.0f;
+float    voice_vibrato_phase = 0.0f;
+float    voice_tremolo_phase = 0.0f;
+float    voice_chug_phase    = 0.0f;
+float    voice_noise_state   = 0.0f;
+float    voice_held_sample   = 0.0f;
+uint32_t voice_hold_counter  = 0;   // grain: samples remaining before recompute
+uint32_t voice_hold_len      = 1;
+
 // BLE — Power Core custom GATT service (see FirmwareContract/).
-BLEService        ble_powercore_svc = BLEService(POWERCORE_SERVICE_UUID);
-BLECharacteristic ble_device_info   = BLECharacteristic(POWERCORE_DEVICE_INFO_UUID);
-BLECharacteristic ble_live_status   = BLECharacteristic(POWERCORE_LIVE_STATUS_UUID);
-BLECharacteristic ble_active_sound  = BLECharacteristic(POWERCORE_ACTIVE_SOUND_UUID);
+BLEService        ble_powercore_svc      = BLEService(POWERCORE_SERVICE_UUID);
+BLECharacteristic ble_device_info        = BLECharacteristic(POWERCORE_DEVICE_INFO_UUID);
+BLECharacteristic ble_live_status        = BLECharacteristic(POWERCORE_LIVE_STATUS_UUID);
+BLECharacteristic ble_active_sound       = BLECharacteristic(POWERCORE_ACTIVE_SOUND_UUID);
+BLECharacteristic ble_active_voice       = BLECharacteristic(POWERCORE_ACTIVE_VOICE_UUID);
+BLECharacteristic ble_voice_entitlements = BLECharacteristic(POWERCORE_VOICE_ENTITLEMENTS_UUID);
 
 // Written on the BLE stack's task via ble_active_sound_write_callback(),
 // read every audio_tick() on the loop() task — different FreeRTOS tasks,
@@ -157,6 +190,78 @@ static void playTone(uint32_t freq, uint32_t duration_ms) {
 
 
 // =============================================================================
+// VOICE TABLE — Core Voices, real-time synthesized (see synth_tick() below).
+// Transcribed directly from this session's simulate_hum_variants.py /
+// simulate_engine_variants.py preset lists — same names, same numbers, so
+// on-device behavior matches the demo WAVs in ~/Downloads/PowerCore_*_Variants/.
+// All fields default to 0 (disabled) when omitted — each optional feature
+// (sub-bass, detune, noise, tremolo, chug, grain, drive) is gated by its
+// own "amount" field being nonzero, so most presets only set a handful of
+// the ~20 possible fields.
+// =============================================================================
+typedef struct {
+  const char* name;
+  float   f_min, f_max;                    // Hz, interpolated by speed_norm
+  uint8_t harmonic_count;
+  float   harmonic_n[5];                   // multiplier of the fundamental
+  float   harmonic_amp[5];
+  float   vibrato_hz, vibrato_depth;        // pitch wobble
+  float   shimmer_ratio, shimmer_max_amp;   // extra overtone, scales with speed_norm^2
+  float   idle_amp, max_amp;                // amplitude range across speed_norm 0..1
+  float   sub_bass_divisor, sub_bass_amp;   // extra oscillator at freq/divisor
+  float   detune_cents, detune_amp;         // second slightly-detuned oscillator (beating)
+  float   noise_amp, noise_filter_coef;     // filtered noise texture
+  float   tremolo_hz, tremolo_depth;        // amplitude wobble (sine)
+  float   chug_hz_min, chug_hz_max, chug_floor; // rhythmic pulse gate (exponential decay)
+  float   grain_min, grain_max;             // sample-and-hold downsample factor
+  float   drive;                            // tanh soft-clip amount
+} VoicePreset;
+
+static const VoicePreset VOICE_TABLE[VOICE_COUNT] = {
+  // 0: click-tier engine — special-cased in audio_tick(), fields unused.
+  { "click_tier_engine", 0,0, 0, {0,0,0,0,0}, {0,0,0,0,0}, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0 },
+  // --- 8 matched to existing Core personalities ---
+  { "rocket_core", 140.0f,380.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.4f,0.2f,0,0}, 6.5f,0.01f, 6.0f,0.22f, 0.12f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "dragon_core", 60.0f,180.0f, 4, {1.0f,2.0f,3.0f,4.0f,0}, {1.0f,0.5f,0.35f,0.2f,0}, 2.5f,0.02f, 5.0f,0.05f, 0.18f,0.85f, 2.0f,0.4f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "ghost_core", 100.0f,260.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.15f,0,0,0}, 1.2f,0.03f, 7.0f,0.1f, 0.1f,0.55f, 0.0f,0.0f, 0.0f,0.0f, 0.06f,0.9f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "storm_core", 90.0f,300.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.3f,0.25f,0,0}, 7.0f,0.025f, 5.5f,0.15f, 0.14f,0.85f, 0.0f,0.0f, 25.0f,0.6f, 0.04f,0.9f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "phoenix_core", 110.0f,320.0f, 4, {1.0f,2.0f,3.0f,4.0f,0}, {1.0f,0.45f,0.3f,0.12f,0}, 4.0f,0.015f, 6.0f,0.28f, 0.14f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "titan_core", 50.0f,140.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.4f,0,0,0}, 1.0f,0.01f, 4.0f,0.03f, 0.22f,0.9f, 2.0f,0.6f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "prism_core", 160.0f,420.0f, 3, {1.0f,3.0f,5.0f,0,0}, {1.0f,0.3f,0.15f,0,0}, 3.0f,0.008f, 8.0f,0.3f, 0.1f,0.75f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "void_core", 45.0f,110.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.1f,0,0,0}, 0.8f,0.01f, 4.0f,0.0f, 0.04f,0.55f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  // --- 12 broader hum palette ---
+  { "ion_engine", 150.0f,340.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.25f,0,0,0}, 8.0f,0.006f, 6.0f,0.12f, 0.13f,0.8f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "plasma_drift", 100.0f,250.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.35f,0.2f,0,0}, 2.0f,0.02f, 5.0f,0.1f, 0.15f,0.8f, 0.0f,0.0f, 12.0f,0.7f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "quantum_pulse", 120.0f,300.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.3f,0,0,0}, 5.0f,0.01f, 6.0f,0.15f, 0.12f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 6.0f,0.35f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "nebula_wash", 90.0f,220.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.2f,0,0,0}, 1.5f,0.025f, 6.5f,0.12f, 0.1f,0.6f, 0.0f,0.0f, 0.0f,0.0f, 0.1f,0.9f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "warp_core", 70.0f,420.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.4f,0.25f,0,0}, 3.5f,0.015f, 6.0f,0.3f, 0.14f,0.9f, 2.0f,0.25f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "cyber_hive", 130.0f,310.0f, 5, {1.0f,2.0f,3.0f,4.0f,5.0f}, {1.0f,0.5f,0.4f,0.3f,0.2f}, 9.0f,0.008f, 5.0f,0.1f, 0.13f,0.8f, 0.0f,0.0f, 18.0f,0.5f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "solar_flare", 160.0f,400.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.35f,0.2f,0,0}, 7.5f,0.018f, 7.0f,0.32f, 0.13f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "deep_orbit", 55.0f,130.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.25f,0,0,0}, 0.6f,0.012f, 5.0f,0.04f, 0.16f,0.65f, 2.0f,0.3f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "static_field", 110.0f,290.0f, 4, {1.0f,2.0f,3.0f,4.0f,0}, {1.0f,0.45f,0.35f,0.25f,0}, 5.5f,0.02f, 5.0f,0.14f, 0.13f,0.8f, 0.0f,0.0f, 0.0f,0.0f, 0.08f,0.9f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "crystal_resonance", 180.0f,440.0f, 3, {1.0f,3.0f,5.0f,0,0}, {1.0f,0.2f,0.1f,0,0}, 2.5f,0.005f, 9.0f,0.25f, 0.08f,0.7f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "magma_core", 65.0f,170.0f, 4, {1.0f,2.0f,3.0f,4.0f,0}, {1.0f,0.55f,0.4f,0.25f,0}, 1.8f,0.02f, 4.5f,0.06f, 0.17f,0.88f, 2.0f,0.35f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "aurora_wave", 100.0f,260.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.3f,0.15f,0,0}, 1.5f,0.02f, 6.5f,0.2f, 0.12f,0.78f, 0.0f,0.0f, 9.0f,0.65f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  // --- 15 engine/blast/pulse palette ---
+  { "thruster_ignition", 70.0f,220.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.4f,0,0,0}, 3.0f,0.02f, 5.0f,0.1f, 0.1f,0.95f, 0.0f,0.0f, 0.0f,0.0f, 0.55f,0.85f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 2.2f },
+  { "combustion_engine", 80.0f,200.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.5f,0.3f,0,0}, 0.0f,0.0f, 4.0f,0.0f, 0.12f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.15f,0.8f, 0.0f,0.0f, 2.0f,14.0f,0.25f, 0.0f,0.0f, 0.0f },
+  { "turbine_spool", 180.0f,520.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.3f,0,0,0}, 5.0f,0.01f, 6.0f,0.15f, 0.08f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.35f,0.6f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 0.0f },
+  { "afterburner", 90.0f,260.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.5f,0.35f,0,0}, 4.0f,0.02f, 5.0f,0.15f, 0.1f,1.0f, 0.0f,0.0f, 0.0f,0.0f, 0.4f,0.75f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 3.0f },
+  { "reactor_pulse", 100.0f,280.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.3f,0,0,0}, 0.0f,0.0f, 6.0f,0.12f, 0.1f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.05f,0.85f, 0.0f,0.0f, 1.5f,8.0f,0.35f, 0.0f,0.0f, 0.0f },
+  { "heartbeat_core", 90.0f,180.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.25f,0,0,0}, 0.0f,0.0f, 5.0f,0.05f, 0.08f,0.75f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 0.0f,0.0f, 1.0f,4.5f,0.15f, 0.0f,0.0f, 0.0f },
+  { "grav_drive", 55.0f,150.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.4f,0,0,0}, 1.5f,0.015f, 4.0f,0.03f, 0.16f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.15f,0.9f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 1.0f,6.0f, 0.0f },
+  { "booster_rocket", 80.0f,240.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.45f,0.2f,0,0}, 3.5f,0.02f, 5.5f,0.18f, 0.1f,0.95f, 0.0f,0.0f, 0.0f,0.0f, 0.45f,0.7f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 1.8f },
+  { "turbo_charge", 150.0f,450.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.3f,0,0,0}, 6.0f,0.015f, 6.5f,0.2f, 0.09f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.2f,0.65f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 1.0f,4.0f, 0.0f },
+  { "pulse_cannon", 140.0f,320.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.35f,0,0,0}, 0.0f,0.0f, 7.0f,0.2f, 0.08f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.1f,0.7f, 0.0f,0.0f, 3.0f,16.0f,0.1f, 0.0f,0.0f, 0.0f },
+  { "static_thrust", 90.0f,240.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.4f,0,0,0}, 2.0f,0.02f, 4.0f,0.05f, 0.1f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.3f,0.8f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 2.0f,8.0f, 0.0f },
+  { "overdrive_core", 100.0f,260.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.5f,0.4f,0,0}, 3.0f,0.02f, 5.0f,0.1f, 0.12f,0.9f, 0.0f,0.0f, 0.0f,0.0f, 0.1f,0.75f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 0.0f,0.0f, 3.5f },
+  { "ion_thruster", 160.0f,380.0f, 2, {1.0f,2.0f,0,0,0}, {1.0f,0.25f,0,0,0}, 4.5f,0.01f, 6.0f,0.18f, 0.1f,0.8f, 0.0f,0.0f, 0.0f,0.0f, 0.08f,0.7f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 1.0f,3.0f, 0.0f },
+  { "shockwave_burst", 75.0f,230.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.45f,0.3f,0,0}, 2.5f,0.02f, 5.0f,0.15f, 0.1f,0.95f, 0.0f,0.0f, 0.0f,0.0f, 0.35f,0.72f, 0.0f,0.0f, 0.0f,0.0f,0.0f, 1.0f,5.0f, 2.0f },
+  { "resonance_chug", 110.0f,270.0f, 3, {1.0f,2.0f,3.0f,0,0}, {1.0f,0.4f,0.2f,0,0}, 1.0f,0.01f, 5.0f,0.1f, 0.11f,0.85f, 0.0f,0.0f, 0.0f,0.0f, 0.12f,0.8f, 0.0f,0.0f, 2.5f,11.0f,0.3f, 0.0f,0.0f, 0.0f },
+};
+
+
+// =============================================================================
 // AUDIO ENGINE — called once every SAMPLE_PERIOD_US (62µs = 16kHz)
 // Non-blocking: bump sound plays over the top of the speed loop.
 // =============================================================================
@@ -168,6 +273,110 @@ static inline void output_sample(int16_t s) {
   analogWrite(SPEAKER_PIN, (uint8_t)((s + 32768) >> 8));
 }
 
+// Renders one sample of the given voice preset. Ported directly from
+// simulate_hum_variants.py/simulate_engine_variants.py's render() —
+// same math, same order of operations, just phase-accumulator-based LFOs
+// instead of the Python demo's absolute-time sin(2*pi*f*t) (correct for a
+// device that runs for hours, not just a 23s render).
+static int16_t synth_tick(const VoicePreset* v) {
+  const float VOICE_TAU = 6.28318530718f;
+  const float SR = (float)AUDIO_SAMPLE_RATE_HZ;
+
+  // Grain: sample-and-hold downsampling -- only recompute the waveform
+  // every N samples, holding the value in between (deliberate digital
+  // chop/aliasing for the grittier engine voices).
+  bool need_new = true;
+  if (v->grain_max > 0.0f) {
+    if (voice_hold_counter > 0) {
+      need_new = false;
+      voice_hold_counter--;
+    } else {
+      float gmin = v->grain_min > 0.0f ? v->grain_min : 1.0f;
+      float hold = v->grain_max - (v->grain_max - gmin) * speed_norm;
+      voice_hold_len = (uint32_t)hold;
+      if (voice_hold_len < 1) voice_hold_len = 1;
+      voice_hold_counter = voice_hold_len - 1;
+    }
+  }
+
+  if (need_new) {
+    float vibrato = 1.0f;
+    if (v->vibrato_hz > 0.0f) {
+      voice_vibrato_phase += v->vibrato_hz / SR;
+      voice_vibrato_phase -= (float)(long)voice_vibrato_phase;
+      vibrato = 1.0f + v->vibrato_depth * sinf(VOICE_TAU * voice_vibrato_phase);
+    }
+
+    float freq = (v->f_min + (v->f_max - v->f_min) * speed_norm) * vibrato;
+
+    voice_phase += VOICE_TAU * freq / SR * (float)voice_hold_len;
+    if (voice_phase > VOICE_TAU) voice_phase -= VOICE_TAU * (float)(long)(voice_phase / VOICE_TAU);
+
+    float sample = 0.0f;
+    float norm   = 0.0f;
+    for (uint8_t h = 0; h < v->harmonic_count; h++) {
+      sample += v->harmonic_amp[h] * sinf(voice_phase * v->harmonic_n[h]);
+      norm   += v->harmonic_amp[h];
+    }
+
+    if (v->shimmer_max_amp > 0.0f) {
+      float shimmer_amp = v->shimmer_max_amp * speed_norm * speed_norm;
+      sample += shimmer_amp * sinf(voice_phase * v->shimmer_ratio);
+      norm   += v->shimmer_max_amp;
+    }
+
+    if (v->detune_amp > 0.0f) {
+      float detune_ratio = powf(2.0f, v->detune_cents / 1200.0f);
+      voice_phase_detune += VOICE_TAU * freq * detune_ratio / SR * (float)voice_hold_len;
+      if (voice_phase_detune > VOICE_TAU) voice_phase_detune -= VOICE_TAU * (float)(long)(voice_phase_detune / VOICE_TAU);
+      sample += v->detune_amp * sinf(voice_phase_detune);
+      norm   += v->detune_amp;
+    }
+
+    if (v->sub_bass_amp > 0.0f) {
+      voice_phase_sub += VOICE_TAU * (freq / v->sub_bass_divisor) / SR * (float)voice_hold_len;
+      if (voice_phase_sub > VOICE_TAU) voice_phase_sub -= VOICE_TAU * (float)(long)(voice_phase_sub / VOICE_TAU);
+      sample += v->sub_bass_amp * sinf(voice_phase_sub);
+      norm   += v->sub_bass_amp;
+    }
+
+    if (v->noise_amp > 0.0f) {
+      float white = ((float)(random(0, 2001)) / 1000.0f) - 1.0f;  // -1..1
+      voice_noise_state = voice_noise_state * v->noise_filter_coef + white * (1.0f - v->noise_filter_coef);
+      sample += v->noise_amp * voice_noise_state * (0.4f + 0.6f * speed_norm);
+    }
+
+    if (norm > 0.0f) sample /= norm;
+
+    if (v->drive > 0.0f) {
+      sample = tanhf(sample * (1.0f + v->drive * speed_norm * 2.0f));
+    }
+
+    voice_held_sample = sample;
+  }
+
+  float amp = v->idle_amp + (v->max_amp - v->idle_amp) * speed_norm;
+
+  if (v->tremolo_hz > 0.0f) {
+    voice_tremolo_phase += v->tremolo_hz / SR;
+    voice_tremolo_phase -= (float)(long)voice_tremolo_phase;
+    amp *= 1.0f - v->tremolo_depth * (0.5f + 0.5f * sinf(VOICE_TAU * voice_tremolo_phase));
+  }
+
+  if (v->chug_hz_max > 0.0f) {
+    float chug_hz = v->chug_hz_min + (v->chug_hz_max - v->chug_hz_min) * speed_norm;
+    voice_chug_phase += chug_hz / SR;
+    voice_chug_phase -= (float)(long)voice_chug_phase;
+    float env = expf(-8.0f * voice_chug_phase);
+    amp *= (v->chug_floor + (1.0f - v->chug_floor) * env);
+  }
+
+  float out = voice_held_sample * amp;
+  if (out > 1.0f) out = 1.0f;
+  if (out < -1.0f) out = -1.0f;
+  return (int16_t)(out * 32767.0f);
+}
+
 static void audio_tick() {
   // Bump sound takes priority — play it if active
   if (bump_pos >= 0.0f) {
@@ -177,27 +386,33 @@ static void audio_tick() {
       bump_pos += bump_pitch;
       return;
     } else {
-      bump_pos = -1.0f;  // bump finished, fall through to speed loop
+      bump_pos = -1.0f;  // bump finished, fall through to the movement sound
     }
   }
 
-  // Movement click — a discrete tick at a rate/loudness set by speed_norm
-  // in imu_update(), rather than the old continuous speed loop. Silence
-  // between ticks and at rest, matching the source clips' own character
-  // (short percussive transients, not a drone).
-  if (tick_pos >= 0.0f) {
-    const int16_t* samples = AUDIO_CLICK_TIER_TABLE[current_tick_tier];
-    uint32_t len = AUDIO_CLICK_TIER_LEN_TABLE[current_tick_tier];
-    uint32_t idx = (uint32_t)tick_pos;
-    if (idx < len) {
-      output_sample(samples[idx]);
-      tick_pos += 1.0f;  // native pitch -- loudness alone carries intensity
-      return;
-    } else {
-      tick_pos = -1.0f;
+  // Movement sound — voice 0 is the free click-tier engine (PCM,
+  // unchanged from earlier tonight); voices 1+ are real-time synthesized
+  // (see VOICE_TABLE, synth_tick() above) and gated by
+  // g_unlocked_voices_bitmap via ble_active_voice_write_callback().
+  if (g_active_voice == 0) {
+    if (tick_pos >= 0.0f) {
+      const int16_t* samples = AUDIO_CLICK_TIER_TABLE[current_tick_tier];
+      uint32_t len = AUDIO_CLICK_TIER_LEN_TABLE[current_tick_tier];
+      uint32_t idx = (uint32_t)tick_pos;
+      if (idx < len) {
+        output_sample(samples[idx]);
+        tick_pos += 1.0f;  // native pitch -- loudness alone carries intensity
+        return;
+      } else {
+        tick_pos = -1.0f;
+      }
     }
+    analogWrite(SPEAKER_PIN, 128);  // mid-point = silence for PWM audio
+  } else if (in_motion) {
+    output_sample(synth_tick(&VOICE_TABLE[g_active_voice]));
+  } else {
+    analogWrite(SPEAKER_PIN, 128);
   }
-  analogWrite(SPEAKER_PIN, 128);  // mid-point = silence for PWM audio
 }
 
 #else
@@ -329,6 +544,33 @@ static void ble_active_sound_write_callback(uint16_t conn_hdl, BLECharacteristic
   // reflects it; no chr->write() needed here.
 }
 
+static void ble_active_voice_write_callback(uint16_t conn_hdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
+  (void)conn_hdl;
+  (void)chr;
+  if (len != 1 || data[0] >= VOICE_COUNT) return;
+  if (!(g_unlocked_voices_bitmap & (1ULL << data[0]))) return;  // locked -- reject, keep current voice
+  g_active_voice = data[0];
+  // Reset oscillator phases so switching voices mid-waveform doesn't
+  // carry over a stale phase from a very different frequency/character.
+  voice_phase = voice_phase_detune = voice_phase_sub = 0.0f;
+  voice_vibrato_phase = voice_tremolo_phase = voice_chug_phase = 0.0f;
+  voice_noise_state = voice_held_sample = 0.0f;
+  voice_hold_counter = 0;
+  voice_hold_len = 1;
+}
+
+static void ble_voice_entitlements_write_callback(uint16_t conn_hdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
+  (void)conn_hdl;
+  (void)chr;
+  if (len != 8) return;
+  uint64_t bitmap = 0;
+  for (int i = 0; i < 8; i++) bitmap |= ((uint64_t)data[i]) << (8 * i);
+  // Always keep the free voices unlocked regardless of what the phone
+  // sends -- defense in depth against a malformed/partial sync leaving
+  // the toy with nothing playable.
+  g_unlocked_voices_bitmap = bitmap | VOICE_DEFAULT_UNLOCKED_BITMAP;
+}
+
 static void ble_connect_callback(uint16_t conn_hdl) {
   (void)conn_hdl;
   // No per-connection app state to reset — Live Status simply starts
@@ -420,6 +662,23 @@ static void ble_setup() {
   Serial.print("[ble] active_sound.begin() err_t = ");
   Serial.println(asErr);
   ble_active_sound.write8(g_active_sound_slot);
+
+  ble_active_voice.setProperties(CHR_PROPS_READ | CHR_PROPS_WRITE);
+  ble_active_voice.setPermission(SECMODE_OPEN, SECMODE_OPEN);
+  ble_active_voice.setFixedLen(1);
+  ble_active_voice.setWriteCallback(ble_active_voice_write_callback);
+  err_t avErr = ble_active_voice.begin();
+  Serial.print("[ble] active_voice.begin() err_t = ");
+  Serial.println(avErr);
+  ble_active_voice.write8(g_active_voice);
+
+  ble_voice_entitlements.setProperties(CHR_PROPS_WRITE);
+  ble_voice_entitlements.setPermission(SECMODE_OPEN, SECMODE_OPEN);
+  ble_voice_entitlements.setFixedLen(8);
+  ble_voice_entitlements.setWriteCallback(ble_voice_entitlements_write_callback);
+  err_t veErr = ble_voice_entitlements.begin();
+  Serial.print("[ble] voice_entitlements.begin() err_t = ");
+  Serial.println(veErr);
 
   // The primary advertising packet is capped at 31 bytes (legacy BLE). A
   // 128-bit service UUID alone is 18 bytes on the wire (16-byte UUID +

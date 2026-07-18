@@ -14,6 +14,9 @@ interface SoundPackRow {
   price_display: string | null;
   is_built_in: boolean;
   compatible_slots: string[];
+  pack_type: "sample" | "voice";
+  voice_index: number | null;
+  description: string | null;
 }
 
 // Replaces SoundPack.swift's hardcoded builtins array (for paid packs) and
@@ -23,7 +26,7 @@ interface SoundPackRow {
 // actually owns -- built-ins ship with the app, so they never need one.
 catalogRouter.get("/v1/catalog/sound-packs", requireAccount, async (req, res) => {
   const { rows: packs } = await pool.query<SoundPackRow>(
-    "SELECT id, name, apple_product_id, preview_asset_key, master_asset_key, price_display, is_built_in, compatible_slots FROM catalog_sound_packs ORDER BY is_built_in DESC, name ASC"
+    "SELECT id, name, apple_product_id, preview_asset_key, master_asset_key, price_display, is_built_in, compatible_slots, pack_type, voice_index, description FROM catalog_sound_packs ORDER BY is_built_in DESC, name ASC"
   );
 
   const { rows: owned } = await pool.query<{ sound_pack_id: string }>(
@@ -45,6 +48,9 @@ catalogRouter.get("/v1/catalog/sound-packs", requireAccount, async (req, res) =>
         isBuiltIn: pack.is_built_in,
         compatibleSlots: pack.compatible_slots,
         owned: owns,
+        packType: pack.pack_type,
+        voiceIndex: pack.voice_index,
+        description: pack.description,
       };
     })
   );

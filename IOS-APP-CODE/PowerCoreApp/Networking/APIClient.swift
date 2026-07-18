@@ -19,6 +19,13 @@ struct SoundPackDTO: Decodable, Identifiable, Hashable {
     let isBuiltIn: Bool
     let compatibleSlots: [String]
     let owned: Bool
+    /// "sample" (existing sound-pack pipeline: download + convert + BLE
+    /// chunked upload into a SoundSlot) or "voice" (real-time synthesized
+    /// on-device — "installing" is just a BLE write of `voiceIndex`, no
+    /// asset transfer). See PLANNING plan doc "Core Voices".
+    let packType: String
+    let voiceIndex: Int?
+    let description: String?
 }
 
 enum APIClientError: LocalizedError {

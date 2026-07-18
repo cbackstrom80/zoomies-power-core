@@ -17,10 +17,19 @@ struct SoundLibraryView: View {
     @State private var isStorePresented = false
     @State private var conversionError: String?
 
-    /// Purchased/entitled packs, excluding built-ins (those already ship
-    /// with the app and are listed separately above).
+    /// Purchased/entitled sample packs, excluding built-ins (those already
+    /// ship with the app and are listed separately above).
     private var ownedPacks: [SoundPackDTO] {
-        store.catalog.filter { $0.owned && !$0.isBuiltIn }
+        store.catalog.filter { $0.owned && !$0.isBuiltIn && $0.packType == "sample" }
+    }
+
+    /// Core Voices this account is entitled to (built-in + purchased) --
+    /// "installing" one is just a BLE write of its voiceIndex, no
+    /// download/convert/chunked-upload, since voices are synthesized
+    /// on-device rather than sample-based. See PLANNING plan doc
+    /// "Core Voices — Unlockable Synthesized Sounds".
+    private var ownedVoicePacks: [SoundPackDTO] {
+        store.catalog.filter { $0.owned && $0.packType == "voice" }
     }
 
     var body: some View {
@@ -33,6 +42,40 @@ struct SoundLibraryView: View {
                             Text(pack.name)
                             Spacer()
                         }
+                    }
+                }
+
+                Section("Core Voices") {
+                    ForEach(ownedVoicePacks) { pack in
+                        Button {
+                            if let voiceIndex = pack.voiceIndex {
+                                ble.setActiveVoice(voiceIndex)
+                            }
+                        } label: {
+                            HStack {
+                                Image(systemName: "waveform.circle")
+                                VStack(alignment: .leading) {
+                                    Text(pack.name)
+                                    if let description = pack.description {
+                                        Text(description)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                if ble.activeVoice == pack.voiceIndex {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                }
+                            }
+                        }
+                        .disabled(!isConnected)
+                    }
+
+                    Button {
+                        isStorePresented = true
+                    } label: {
+                        Label("Get More Voices", systemImage: "cart")
                     }
                 }
 
