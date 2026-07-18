@@ -20,9 +20,9 @@ one `loop()`. Sound data (`src/audio_samples.h`) is generated from
 `audio/*.wav` by `tools/wav_to_c.py` and baked into the binary at compile
 time; there is no runtime-writable audio storage yet.
 
-**BLE bring-up (Phase 2 minimum) has a first pass implemented, not yet
-hardware-verified.** `src/main.cpp` now advertises the Power Core service
-and implements Device Info (read), Live Status (notify, 4Hz riding / 1Hz
+**BLE bring-up (Phase 2 minimum) has a first pass implemented, and now
+compiles clean.** `src/main.cpp` advertises the Power Core service and
+implements Device Info (read), Live Status (notify, 4Hz riding / 1Hz
 idle), and Active Sound Slot (read/write, storage only — writing it doesn't
 change playback yet, deliberately deferred until sound packs are real).
 Not implemented: audio chunk transfer, transfer control, encounter event,
@@ -31,6 +31,15 @@ real battery sensing (this board variant has no VBAT pin), real speed
 `../PLANNING/IMPLEMENTATION_PLAN.md` (Phase 2) and
 `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` for what's next and how it's
 sequenced.
+
+Built with PlatformIO Core (`pio run`, `seeed_xiao_nrf52840_sense`
+environment): **`[SUCCESS]`, zero warnings**, RAM 6.5% (16,208 / 248,832
+bytes), Flash 29.9% (243,996 / 815,104 bytes) — confirms the
+`POWERCORE_FLASH_TOTAL_BYTES` constant in `src/main.cpp` matches the
+board's actual usable flash exactly. This only proves the code is valid
+C++ against the real Bluefruit52Lib/nRF52 Arduino core APIs — it has
+**not** run on physical hardware yet, so pairing and the SoftDevice/audio-
+tick interaction below are still unverified.
 
 **Real risk to verify on hardware, not just "does it compile":** enabling
 the SoftDevice lets its higher-priority FreeRTOS task preempt `loop()`'s

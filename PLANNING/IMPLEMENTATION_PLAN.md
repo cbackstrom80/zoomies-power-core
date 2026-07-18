@@ -63,15 +63,15 @@ rewrite:
 
 ## Phase 2 - Implement the Power Core BLE service
 
-**Status: first pass implemented, not yet hardware-verified.**
+**Status: first pass implemented, compiles clean, not yet hardware-verified.**
 `../DEVICE-FIRMWARE/src/main.cpp` now advertises the service and implements
 Device Info, Live Status, and Active Sound Slot (storage only — no
 playback wiring yet, deliberately deferred). Not yet implemented: audio
 transfer, encounter event. Not yet possible on this board: real battery
-percent (no VBAT pin). Exit criteria below are unverified until this runs
-on a physical toy — no PlatformIO toolchain is available in the
-environment this was built in, so this hasn't even been compile-checked
-yet, only written against the real library API and board files. See
+percent (no VBAT pin). PlatformIO Core is now installed and `pio run`
+against the real `seeed_xiao_nrf52840_sense` toolchain succeeds with zero
+warnings (RAM 6.5%, Flash 29.9%) — but exit criteria below are still
+unverified until this actually runs on a physical toy. See
 `../DEVICE-FIRMWARE/README.md` for the real risk to watch for (BLE's
 SoftDevice task can preempt the audio loop) and
 `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` §4 for how this phase gates
