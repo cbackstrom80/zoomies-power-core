@@ -9,6 +9,7 @@ struct ContentView: View {
     @StateObject private var storeManager: StoreManager
     @StateObject private var gameState = GameState()
     @StateObject private var phoneConnectivity = PhoneConnectivitySession()
+    @StateObject private var locationManager = LocationManager()
     @AppStorage("powercore.didCompleteOnboarding") private var didCompleteOnboarding = false
     @State private var selectedTab: AppTab = .home
 
@@ -41,6 +42,7 @@ struct ContentView: View {
         .environmentObject(storeManager)
         .environmentObject(knownDeviceStore)
         .environmentObject(gameState)
+        .environmentObject(locationManager)
         .task { bleManager.attemptAutoReconnect() }
         .task { phoneConnectivity.activate(bleManager: bleManager, knownDeviceStore: knownDeviceStore) }
         .onReceive(bleManager.$liveStatus.compactMap { $0 }) { status in
@@ -49,6 +51,15 @@ struct ContentView: View {
         .onReceive(bleManager.$encounterEvent.compactMap { $0 }) { event in
             gameState.applyEncounterEvent(event)
         }
+        .onChange(of: gameState.isRiding) { _, riding in
+            if riding && gameState.guardian.locationSharingEnabled {
+                locationManager.startTracking()
+            } else {
+                locationManager.stopTracking()
+            }
+        }
+        .onReceive(locationManager.$isActivelyTracking) { gameState.isGPSTrackingActive = $0 }
+        .onReceive(locationManager.distanceDeltaPublisher) { gameState.addRideDistance($0) }
     }
 
     private var mainTabs: some View {

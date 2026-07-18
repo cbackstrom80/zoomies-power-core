@@ -13,6 +13,10 @@ final class GameState: ObservableObject {
     @Published var nearbyCore: CoreEncounter?
 
     @Published var isRiding = false
+    /// True while real GPS distance is actively being measured (see
+    /// LocationManager, wired up in ContentView) -- gates simulateRideTick's
+    /// own fake distance increment so demo and GPS distance never double-count.
+    @Published var isGPSTrackingActive = false
     @Published var currentSpeedKPH: Double = 0
     @Published var maxSpeedKPH: Double = 0
     @Published var rideElapsedSeconds: TimeInterval = 0
@@ -78,18 +82,32 @@ final class GameState: ObservableObject {
         currentSpeedKPH += (target - currentSpeedKPH) * 0.35
         maxSpeedKPH = max(maxSpeedKPH, currentSpeedKPH)
         rideElapsedSeconds += 0.8
-        let distanceIncrementKM = currentSpeedKPH * (0.8 / 3600)
-        rideDistanceKM += distanceIncrementKM
-        profile.totalDistanceMeters += distanceIncrementKM * 1000
+
+        // Real GPS distance (see LocationManager) takes over once active --
+        // this fake random-walk increment would otherwise double-count on
+        // top of it.
+        if !isGPSTrackingActive {
+            let distanceIncrementKM = currentSpeedKPH * (0.8 / 3600)
+            addRideDistance(distanceIncrementKM)
+        }
+
         resonanceStrength = min(100, max(8, Int(currentSpeedKPH * 2.7 + Double.random(in: -8...8))))
 
         if rideElapsedSeconds >= nextEnergyAwardAt {
             addEnergy(2, shouldSave: false)
             nextEnergyAwardAt += 4
         }
+    }
 
+    /// Adds a chunk of real ride distance -- shared by the demo tick above
+    /// and by real GPS updates (see LocationManager, wired up in
+    /// ContentView) so both sources go through one accumulation path.
+    func addRideDistance(_ deltaKM: Double) {
+        guard deltaKM > 0 else { return }
+        rideDistanceKM += deltaKM
+        profile.totalDistanceMeters += deltaKM * 1000
         if let index = missions.firstIndex(where: { $0.type == .distance && !$0.isComplete }) {
-            missions[index].progress = min(missions[index].target, missions[index].progress + distanceIncrementKM * 1000)
+            missions[index].progress = min(missions[index].target, missions[index].progress + deltaKM * 1000)
         }
     }
 
@@ -187,6 +205,7 @@ final class GameState: ObservableObject {
         isInMotion = false
         nearbyCore = nil
         isRiding = false
+        isGPSTrackingActive = false
         currentSpeedKPH = 0
         maxSpeedKPH = 0
         rideElapsedSeconds = 0

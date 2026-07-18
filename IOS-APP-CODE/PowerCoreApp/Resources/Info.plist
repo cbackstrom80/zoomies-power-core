@@ -26,6 +26,8 @@
     <string>Power Core uses Bluetooth to connect to the motion toy, change sound modes, and read device status.</string>
     <key>NSBluetoothPeripheralUsageDescription</key>
     <string>Power Core uses Bluetooth to connect to the motion toy, change sound modes, and read device status.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Power Core uses your location to measure ride distance when a parent enables Share Location in Guardian settings.</string>
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key>

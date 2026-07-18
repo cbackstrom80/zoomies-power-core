@@ -23,6 +23,7 @@
 		3EF0C965505EF213088FCAEA /* GuardianSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDB021E7C64E77A64E2D1FB5 /* GuardianSettings.swift */; };
 		415D228974F69B611ED73900 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CBBE9410625AC79B1C78E671 /* Foundation.framework */; };
 		41CBBBF239513EF284C872F8 /* PowerCoreTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D91FBA89D07F0DE45D11F0B /* PowerCoreTheme.swift */; };
+		450627676EB75F8258024BE3 /* LocationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBACF6D581E659764170E322 /* LocationManager.swift */; };
 		5540629898A7A4572F397E8B /* PowerCoreWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AA80C1324759327A8D6713D /* PowerCoreWatchApp.swift */; };
 		6979CFC78DE9EA897DBC0318 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DC402610952A489A31ABC4B /* ContentView.swift */; };
 		6D7B8A10118CACC06601D4C4 /* CoreProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1AA01E5D4C84CCFE438B09 /* CoreProfile.swift */; };
@@ -105,6 +106,7 @@
 		9FCD27125CE0E7F47B0EBCE6 /* RideModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/RideModeView.swift; sourceTree = "<group>"; };
 		B63B0C2C0ED3C9AF35D954AE /* CoreHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/CoreHomeView.swift; sourceTree = "<group>"; };
 		B7548A8BC8B64C5E57EF5703 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Networking/APIClient.swift; sourceTree = "<group>"; };
+		CBACF6D581E659764170E322 /* LocationManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LocationManager.swift; path = Services/LocationManager.swift; sourceTree = "<group>"; };
 		CBBE9410625AC79B1C78E671 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/WatchOS.platform/Developer/SDKs/WatchOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		CC1AA01E5D4C84CCFE438B09 /* CoreProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models/CoreProfile.swift; sourceTree = "<group>"; };
 		CFFB4F19792140AF149B7FE3 /* CosmicArchiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/CosmicArchiveView.swift; sourceTree = "<group>"; };
@@ -184,6 +186,7 @@
 				84DAA7E6172AFCE3681F5B78 /* Assets.xcassets */,
 				44369AA166C5E05DF5ECFAFB /* Info.plist */,
 				46D977E3E121599E749134D9 /* PhoneConnectivitySession.swift */,
+				CBACF6D581E659764170E322 /* LocationManager.swift */,
 			);
 			path = PowerCoreApp;
 			sourceTree = "<group>";
@@ -341,6 +344,7 @@
 				12103F2F0ED585273E7EE9BA /* AccountManager.swift in Sources */,
 				ED291678B6356B16D7E08124 /* KeychainSessionStore.swift in Sources */,
 				8A775BB009C894F9E689DBC0 /* PhoneConnectivitySession.swift in Sources */,
+				450627676EB75F8258024BE3 /* LocationManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -3,6 +3,7 @@ import SwiftUI
 struct GuardianView: View {
     @EnvironmentObject private var game: GameState
     @EnvironmentObject private var ble: BLEManager
+    @EnvironmentObject private var locationManager: LocationManager
     @State private var showingSettings = false
 
     var body: some View {
@@ -98,11 +99,24 @@ struct GuardianView: View {
                     .foregroundStyle(PowerCoreTheme.energyBlue)
                 Text(game.guardian.locationSharingEnabled ? "Location sharing enabled" : "Location sharing is off")
                     .font(.headline)
-                Text("The current app build does not request or transmit location data.")
+                Text(locationStatusDetail)
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.58))
             }
         }
+    }
+
+    private var locationStatusDetail: String {
+        guard game.guardian.locationSharingEnabled else {
+            return "Turn this on below to measure ride distance with GPS."
+        }
+        if locationManager.authorizationDenied {
+            return "Location permission was denied — enable it in Settings to use GPS distance."
+        }
+        if locationManager.isActivelyTracking {
+            return "GPS is active for this ride, measuring distance only."
+        }
+        return "GPS turns on only while a ride is active, to measure distance."
     }
 
     private var rideHistory: some View {
