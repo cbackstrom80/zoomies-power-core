@@ -160,20 +160,40 @@ struct CoreHomeView: View {
     }
 
     private var actionRow: some View {
-        HStack(spacing: 12) {
-            Button(action: startRide) {
-                Label("START RIDE", systemImage: "bicycle")
+        VStack(spacing: 12) {
+            // A large, comfortably-reachable connect entry point -- the
+            // top-right status pill is the only other way in, and it sits
+            // right at the scroll view's top edge, where an awkward reach
+            // can register as a scroll drag instead of a tap.
+            Button { showingConnection = true } label: {
+                Label(connectButtonLabel, systemImage: ble.connectionState.statusIcon)
             }
-            .buttonStyle(PrimaryGlowButtonStyle(color: accent))
+            .buttonStyle(PrimaryGlowButtonStyle(color: ble.connectionState.statusColor))
 
-            Button { game.simulateEncounter() } label: {
-                Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.title3.bold())
-                    .foregroundStyle(PowerCoreTheme.cosmicViolet)
-                    .frame(width: 54, height: 54)
-                    .background(PowerCoreTheme.cosmicViolet.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(PowerCoreTheme.cosmicViolet.opacity(0.35)))
+            HStack(spacing: 12) {
+                Button(action: startRide) {
+                    Label("START RIDE", systemImage: "bicycle")
+                }
+                .buttonStyle(PrimaryGlowButtonStyle(color: accent))
+
+                Button { game.simulateEncounter() } label: {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.title3.bold())
+                        .foregroundStyle(PowerCoreTheme.cosmicViolet)
+                        .frame(width: 54, height: 54)
+                        .background(PowerCoreTheme.cosmicViolet.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PowerCoreTheme.cosmicViolet.opacity(0.35)))
+                }
             }
+        }
+    }
+
+    private var connectButtonLabel: String {
+        switch ble.connectionState {
+        case .connected: return "MANAGE CORE"
+        case .scanning, .connecting, .discoveringServices: return "CONNECTING..."
+        case .bluetoothOff: return "BLUETOOTH OFF"
+        default: return "CONNECT CORE"
         }
     }
 
