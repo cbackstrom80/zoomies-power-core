@@ -37,15 +37,27 @@ enum APIClientError: LocalizedError {
 
 @MainActor
 final class APIClient: ObservableObject {
-    /// core-api's ingress host in the target environment. Points at the
-    /// local Helm dev deployment via a `kubectl port-forward` during
-    /// development -- see BACKEND-CODE/README.md.
+    /// core-api's ingress host in the target environment. Debug builds
+    /// point at the local Helm dev deployment via a `kubectl port-forward`
+    /// -- see BACKEND-CODE/README.md. Release builds (including TestFlight)
+    /// point at the deployed AWS instance -- see
+    /// BACKEND-CODE/infra/aws/DEPLOY.md -- since a tester's phone has no
+    /// way to reach a Mac's localhost.
     private let baseURL: URL
     private(set) var sessionToken: String?
 
-    init(baseURL: URL = URL(string: "http://localhost:8080")!) {
+    init(baseURL: URL = APIClient.defaultBaseURL) {
         self.baseURL = baseURL
         self.sessionToken = KeychainSessionStore.load()
+    }
+
+    nonisolated private static var defaultBaseURL: URL {
+        #if DEBUG
+        return URL(string: "http://localhost:8080")!
+        #else
+        // TODO: replace once the AWS deploy in BACKEND-CODE/infra/aws/ is live.
+        return URL(string: "https://your-domain.example.com")!
+        #endif
     }
 
     var isSignedIn: Bool { sessionToken != nil }

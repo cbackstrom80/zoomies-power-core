@@ -1,0 +1,6 @@
+# Replace with your real domain before deploying (see DEPLOY.md).
+# Caddy handles Let's Encrypt issuance/renewal automatically -- no manual
+# certbot/ACM setup needed.
+your-domain.example.com {
+	reverse_proxy core-api:8080
+}

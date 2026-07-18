@@ -1,0 +1,54 @@
+# Cheapest-path production deploy: a single Lightsail instance running
+# core-api + self-hosted Postgres + Caddy for automatic HTTPS. No Redis
+# (unused by core-api -- confirmed via code search, never wire it back in
+# without also adding a real client/usage), no MinIO (real S3 instead, see
+# .env.production.example). See DEPLOY.md for the full setup.
+#
+# The Helm chart at ../helm/powercore/ is the right tool for real
+# production scale later -- this is deliberately a separate, cheaper path
+# for a testing-stage deployment.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: powercore
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env.production}
+      POSTGRES_DB: powercore
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U powercore"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  core-api:
+    build:
+      context: ../../core-api
+    restart: unless-stopped
+    env_file: .env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - core-api
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:

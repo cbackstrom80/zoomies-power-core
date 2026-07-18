@@ -17,5 +17,9 @@ DEVICE-FIRMWARE/**/CMakeFiles/
 DEVICE-FIRMWARE/**/sdkconfig
 DEVICE-FIRMWARE/**/sdkconfig.old
 
+# Backend secrets (BACKEND-CODE/core-api/.gitignore covers core-api/.env
+# itself; this covers the AWS deploy's real env file -- .example stays committed)
+BACKEND-CODE/infra/aws/.env.production
+
 # macOS
 .DS_Store
