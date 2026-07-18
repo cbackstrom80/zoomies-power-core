@@ -4,7 +4,9 @@ import Combine
 struct ContentView: View {
     @StateObject private var knownDeviceStore: KnownDeviceStore
     @StateObject private var bleManager: BLEManager
-    @StateObject private var storeManager = StoreManager()
+    @StateObject private var apiClient: APIClient
+    @StateObject private var accountManager: AccountManager
+    @StateObject private var storeManager: StoreManager
     @StateObject private var gameState = GameState()
     @AppStorage("powercore.didCompleteOnboarding") private var didCompleteOnboarding = false
     @State private var selectedTab: AppTab = .home
@@ -13,6 +15,11 @@ struct ContentView: View {
         let store = KnownDeviceStore()
         _knownDeviceStore = StateObject(wrappedValue: store)
         _bleManager = StateObject(wrappedValue: BLEManager(knownDeviceStore: store))
+
+        let client = APIClient()
+        _apiClient = StateObject(wrappedValue: client)
+        _accountManager = StateObject(wrappedValue: AccountManager(apiClient: client))
+        _storeManager = StateObject(wrappedValue: StoreManager(apiClient: client))
     }
 
     var body: some View {
@@ -28,6 +35,8 @@ struct ContentView: View {
             }
         }
         .environmentObject(bleManager)
+        .environmentObject(apiClient)
+        .environmentObject(accountManager)
         .environmentObject(storeManager)
         .environmentObject(knownDeviceStore)
         .environmentObject(gameState)

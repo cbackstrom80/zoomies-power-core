@@ -8,10 +8,20 @@ import UniformTypeIdentifiers
 
 struct SoundLibraryView: View {
     @EnvironmentObject private var ble: BLEManager
+    @EnvironmentObject private var store: StoreManager
     @State private var isImporterPresented = false
     @State private var isSlotPickerPresented = false
     @State private var pendingImportURL: URL?
+    @State private var isInstallSlotPickerPresented = false
+    @State private var pendingInstallPack: SoundPackDTO?
+    @State private var isStorePresented = false
     @State private var conversionError: String?
+
+    /// Purchased/entitled packs, excluding built-ins (those already ship
+    /// with the app and are listed separately above).
+    private var ownedPacks: [SoundPackDTO] {
+        store.catalog.filter { $0.owned && !$0.isBuiltIn }
+    }
 
     var body: some View {
         NavigationStack {
@@ -27,9 +37,32 @@ struct SoundLibraryView: View {
                 }
 
                 Section("Your Sounds") {
-                    Text("Purchased packs will appear here once installed.")
-                        .foregroundStyle(.secondary)
-                        .font(.footnote)
+                    if ownedPacks.isEmpty {
+                        Text("Purchased packs will appear here once installed.")
+                            .foregroundStyle(.secondary)
+                            .font(.footnote)
+                    } else {
+                        ForEach(ownedPacks) { pack in
+                            Button {
+                                pendingInstallPack = pack
+                                isInstallSlotPickerPresented = true
+                            } label: {
+                                HStack {
+                                    Image(systemName: "waveform")
+                                    Text(pack.name)
+                                    Spacer()
+                                    Text("INSTALL").font(.caption.bold())
+                                }
+                            }
+                            .disabled(!isConnected || isUploading)
+                        }
+                    }
+
+                    Button {
+                        isStorePresented = true
+                    } label: {
+                        Label("Get More Sounds", systemImage: "cart")
+                    }
                 }
 
                 Section {
@@ -69,6 +102,23 @@ struct SoundLibraryView: View {
                     }
                 }
                 Button("Cancel", role: .cancel) { pendingImportURL = nil }
+            }
+            .confirmationDialog(
+                "Assign to which slot?",
+                isPresented: $isInstallSlotPickerPresented,
+                titleVisibility: .visible
+            ) {
+                ForEach(PowerCoreBLE.SoundSlot.allCases) { slot in
+                    Button(slot.displayName) {
+                        if let pack = pendingInstallPack {
+                            installPack(pack, to: slot)
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) { pendingInstallPack = nil }
+            }
+            .sheet(isPresented: $isStorePresented) {
+                StoreView()
             }
             .alert(
                 "Couldn't Import Sound",
@@ -121,9 +171,39 @@ struct SoundLibraryView: View {
             }
         }
     }
+
+    /// Store-bought sounds run through the exact same convert/upload
+    /// pipeline as a user-imported clip (startUpload above) -- the only
+    /// difference is where the source file comes from: a presigned
+    /// download URL from core-api's catalog instead of the file picker.
+    private func installPack(_ pack: SoundPackDTO, to slot: PowerCoreBLE.SoundSlot) {
+        pendingInstallPack = nil
+        guard let urlString = pack.masterAssetUrl, let remoteURL = URL(string: urlString) else {
+            conversionError = "This sound isn't available to download yet."
+            return
+        }
+
+        Task {
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension("audio")
+            defer { try? FileManager.default.removeItem(at: tempURL) }
+
+            do {
+                let (data, _) = try await URLSession.shared.data(from: remoteURL)
+                try data.write(to: tempURL)
+                let pcmData = try await AudioConverter.convertToDeviceFormat(sourceURL: tempURL)
+                ble.uploadAudio(pcmData, to: slot)
+            } catch {
+                conversionError = error.localizedDescription
+            }
+        }
+    }
 }
 
 #Preview {
+    let client = APIClient()
     SoundLibraryView()
         .environmentObject(BLEManager(knownDeviceStore: KnownDeviceStore()))
+        .environmentObject(StoreManager(apiClient: client))
 }

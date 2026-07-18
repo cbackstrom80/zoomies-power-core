@@ -7,6 +7,7 @@ struct DeviceConnectView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isAddingCore = false
     @State private var pairingNickname = ""
+    @State private var isSoundLibraryPresented = false
 
     var body: some View {
         NavigationStack {
@@ -36,6 +37,9 @@ struct DeviceConnectView: View {
             .onDisappear { ble.stopScanning() }
             .sheet(isPresented: pairingConfirmationBinding) {
                 pairingConfirmationSheet
+            }
+            .sheet(isPresented: $isSoundLibraryPresented) {
+                SoundLibraryView()
             }
         }
         .preferredColorScheme(.dark)
@@ -92,6 +96,11 @@ struct DeviceConnectView: View {
                 }
             }
         }
+
+        Button { isSoundLibraryPresented = true } label: {
+            Label("SOUND LIBRARY", systemImage: "waveform")
+        }
+        .buttonStyle(PrimaryGlowButtonStyle(color: PowerCoreTheme.cosmicViolet))
 
         Button(role: .destructive) { ble.disconnect() } label: {
             Label("DISCONNECT", systemImage: "xmark.circle.fill")

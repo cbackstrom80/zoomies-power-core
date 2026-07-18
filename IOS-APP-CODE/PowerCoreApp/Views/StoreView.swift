@@ -8,11 +8,27 @@ import StoreKit
 
 struct StoreView: View {
     @EnvironmentObject private var store: StoreManager
+    @EnvironmentObject private var account: AccountManager
 
     var body: some View {
         NavigationStack {
             List {
-                if store.isLoadingProducts {
+                if !account.isSignedIn {
+                    Section {
+                        Button {
+                            account.signIn()
+                        } label: {
+                            if account.isSigningIn {
+                                ProgressView()
+                            } else {
+                                Label("Sign in with Apple", systemImage: "apple.logo")
+                            }
+                        }
+                        .disabled(account.isSigningIn)
+                    } footer: {
+                        Text("Sign in to buy and restore sound packs.")
+                    }
+                } else if store.isLoadingProducts {
                     ProgressView("Loading sound packs…")
                 } else if store.products.isEmpty {
                     ContentUnavailableIfAvailable()
@@ -22,21 +38,32 @@ struct StoreView: View {
                     }
                 }
 
-                Section {
-                    Button("Restore Purchases") {
-                        Task { await store.restorePurchases() }
+                if account.isSignedIn {
+                    Section {
+                        Button("Restore Purchases") {
+                            Task { await store.restorePurchases() }
+                        }
                     }
                 }
             }
             .navigationTitle("Sound Store")
             .refreshable {
-                await store.loadProducts()
+                await store.loadCatalog()
+            }
+            .onChange(of: account.isSignedIn) { _, signedIn in
+                if signedIn { Task { await store.loadCatalog() } }
             }
             .alert(
                 "Store Error",
                 isPresented: .constant(store.lastError != nil),
                 actions: { Button("OK") { store.lastError = nil } },
                 message: { Text(store.lastError ?? "") }
+            )
+            .alert(
+                "Sign In Failed",
+                isPresented: .constant(account.lastError != nil),
+                actions: { Button("OK") { account.lastError = nil } },
+                message: { Text(account.lastError ?? "") }
             )
         }
     }
@@ -90,6 +117,8 @@ private struct ContentUnavailableIfAvailable: View {
 }
 
 #Preview {
+    let client = APIClient()
     StoreView()
-        .environmentObject(StoreManager())
+        .environmentObject(StoreManager(apiClient: client))
+        .environmentObject(AccountManager(apiClient: client))
 }

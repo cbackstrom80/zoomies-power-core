@@ -451,18 +451,43 @@ offering. CI (GitHub Actions) builds images and runs
 Ordered by value unblocked per unit of risk, with the hardware-dependency
 cliff called out explicitly.
 
-**Phase 0 — Foundations.** K8s namespace + Helm chart skeleton on OrbStack:
-Postgres, Redis, MinIO, ingress-nginx, cert-manager. `core-api` as an empty
-CRUD skeleton with health checks and a migrations tool, wired into CI. *Demonstrable:
-all pods green, `/healthz` returns 200.*
+**Phase 0 — Foundations. Done, verified live.** `BACKEND-CODE/infra/helm/powercore/`
+deploys Postgres, Redis, and MinIO on OrbStack; `core-api` has health/ready
+checks and a migration runner (running as an initContainer, not a
+pre-install Helm hook — a hook runs before Postgres itself would exist on
+a fresh install). Actually built (`docker build`) and deployed
+(`helm install`) against a real local OrbStack cluster while writing this,
+which caught three real bugs (a TS type error, the hook-ordering issue
+just described, and `tsc` not copying `.sql` migration files into `dist/`)
+that reading the code alone didn't surface — see `BACKEND-CODE/README.md`.
+ingress-nginx/cert-manager not yet added (not needed until there's a real
+domain/TLS target). *Demonstrable, and demonstrated: all pods
+Running/Completed, `/healthz` and `/readyz` both return 200 through a
+`kubectl port-forward`.*
 
-**Phase 1 — Accounts, entitlement reconciliation, wire up existing UI.**
-Sign in with Apple; dual-path reconciliation (§3); `StoreManager` sets
-`appAccountToken` and fetches its catalog from the backend; `StoreView` and
-`SoundLibraryView` wired into `ContentView`'s `TabView`; real "Your Sounds"
-list. Cheapest phase — no hardware dependency, both target views already
-fully coded. *Demonstrable: buy a sound pack against sandbox StoreKit, see
-it installable in-app, see the entitlement row in Postgres.*
+**Phase 1 — Accounts, entitlement reconciliation, wire up existing UI. Code
+complete, not end-to-end tested** (no live Apple Developer credentials in
+this environment — see below). Sign in with Apple (`AccountManager.swift`,
+Keychain-backed session token, distinct from the rest of the app's
+UserDefaults convention since a bearer credential is more sensitive than
+game state); dual-path reconciliation (§3) implemented in
+`entitlements.ts` (confirm endpoint + App Store Server Notifications
+webhook) and `worker.ts` (nightly reconciliation, manually triggered once
+via `kubectl create job --from=cronjob` and confirmed it runs cleanly);
+`StoreManager` sets `appAccountToken` and fetches its catalog from
+`core-api` instead of a hardcoded array; `StoreView` reachable via
+`SoundLibraryView`'s "Get More Sounds" button, `SoundLibraryView` itself
+now reachable via a "Sound Library" button in `DeviceConnectView`'s
+connected-core screen (a tab-bar slot felt like too much real estate for a
+5-tab kids' app; a drill-down from the existing device-management sheet
+fit the rest of the app's navigation pattern better). Real "Your Sounds"
+list wired to the backend's `owned` flag; installing a store-bought pack
+reuses `AudioConverter`/`BLEManager.uploadAudio` unchanged, exactly as
+planned. **What's not verified:** the actual Sign in with Apple / StoreKit
+purchase / webhook flow end to end, since that needs a real Apple
+Developer Program membership, App Store Connect API key, and the "Sign in
+with Apple" capability added in Xcode (checklist in `StoreManager.swift`'s
+header comment) — none of which exist in this environment.
 
 **Phase 2 — Physical toy commerce.** `catalog` (toy SKUs), `orders`
 (cart/checkout — needs a payment-provider decision, e.g. Stripe, genuinely

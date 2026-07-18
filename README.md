@@ -18,6 +18,9 @@ brand assets, and the infrastructure plan — scaffolded by area:
   (protocol doc + C header), shared rather than owned by either side.
 - **`BRANDING/`** — brochures, app branding boards, app icon, launch art,
   and the brand system doc.
+- **`BACKEND-CODE/`** — `core-api` (accounts, catalog, entitlement
+  reconciliation) plus the Helm chart that deploys it, Postgres, Redis,
+  and MinIO. See `BACKEND-CODE/README.md`.
 - **`WEB-APP-CODE/`** — placeholder for the future PowerCore Store web
   frontend; nothing here yet.
 - **`PLANNING/`** — `IMPLEMENTATION_PLAN.md` (product/firmware/backend/
