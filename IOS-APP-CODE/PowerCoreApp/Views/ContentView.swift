@@ -8,6 +8,7 @@ struct ContentView: View {
     @StateObject private var accountManager: AccountManager
     @StateObject private var storeManager: StoreManager
     @StateObject private var gameState = GameState()
+    @StateObject private var phoneConnectivity = PhoneConnectivitySession()
     @AppStorage("powercore.didCompleteOnboarding") private var didCompleteOnboarding = false
     @State private var selectedTab: AppTab = .home
 
@@ -41,6 +42,7 @@ struct ContentView: View {
         .environmentObject(knownDeviceStore)
         .environmentObject(gameState)
         .task { bleManager.attemptAutoReconnect() }
+        .task { phoneConnectivity.activate(bleManager: bleManager, knownDeviceStore: knownDeviceStore) }
         .onReceive(bleManager.$liveStatus.compactMap { $0 }) { status in
             gameState.applyLiveStatus(status)
         }

@@ -44,6 +44,11 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var connectedPeripheral: CBPeripheral?
     @Published private(set) var activeSlot: PowerCoreBLE.SoundSlot?
     @Published private(set) var liveStatus: PowerCoreBLE.LiveStatus?
+    /// Raw bytes behind the latest `liveStatus`, kept alongside the decoded
+    /// value so WatchConnectivity relaying (see PhoneConnectivitySession)
+    /// can forward the exact wire payload instead of re-encoding a struct —
+    /// the watch decodes it with the same `PowerCoreBLE.LiveStatus(data:)`.
+    @Published private(set) var rawLiveStatusData: Data?
     @Published private(set) var encounterEvent: PowerCoreBLE.EncounterEvent?
 
     /// Set once DeviceInfo has been read from a connection that doesn't
@@ -341,6 +346,7 @@ extension BLEManager: CBCentralManagerDelegate {
             pendingPairingInfo = nil
             connectedDeviceInfo = nil
             liveStatus = nil
+            rawLiveStatusData = nil
             encounterEvent = nil
             pendingUpload = nil
             transferState = .idle
@@ -451,6 +457,7 @@ extension BLEManager: CBPeripheralDelegate {
             case PowerCoreBLE.liveStatusUUID:
                 if let status = PowerCoreBLE.LiveStatus(data: data) {
                     liveStatus = status
+                    rawLiveStatusData = data
                     activeSlot = status.activeSoundSlot ?? activeSlot
                 }
             case PowerCoreBLE.encounterEventUUID:

@@ -3,6 +3,7 @@ IOS-APP-CODE/**/xcuserdata/
 IOS-APP-CODE/**/*.xcuserstate
 IOS-APP-CODE/**/DerivedData/
 IOS-APP-CODE/**/.build/
+IOS-APP-CODE/build/
 
 # PlatformIO (DEVICE-FIRMWARE)
 DEVICE-FIRMWARE/**/.pio/
