@@ -10,34 +10,22 @@ You can install and test the app on your own iPhone from Xcode. A paid Apple Dev
 - Xcode installed from the Mac App Store or Apple Developer site
 - Your iPhone and a USB cable for the first connection
 - An Apple Account signed into Xcode
-- The extracted `PowerCore_iOS_Branded_v3` folder
+- This repo checked out locally
 
-## 1. Extract the ZIP
-
-1. Download the master ZIP.
-2. Double-click it in Finder.
-3. Move the resulting `PowerCore_iOS_Branded_v3` folder somewhere permanent, such as:
-
-```text
-~/Developer/PowerCore_iOS_Branded_v3
-```
-
-Do not run the project from inside the ZIP preview.
-
-## 2. Open the project
+## 1. Open the project
 
 1. Launch Xcode.
 2. Choose **Open Existing Project**.
 3. Open:
 
 ```text
-PowerCore_iOS_Branded_v3/PowerCore.xcodeproj
+IOS-APP-CODE/PowerCore.xcodeproj
 ```
 
 4. Wait for Xcode to finish indexing.
 5. In the left project navigator, click the blue **PowerCore** project icon.
 
-## 3. Add your Apple Account to Xcode
+## 2. Add your Apple Account to Xcode
 
 1. In Xcode, open **Xcode > Settings**.
 2. Select **Accounts**.
@@ -45,7 +33,7 @@ PowerCore_iOS_Branded_v3/PowerCore.xcodeproj
 4. Choose **Apple Account** and sign in.
 5. Close Settings after your account appears.
 
-## 4. Configure signing
+## 3. Configure signing
 
 1. Select the **PowerCore** project in the navigator.
 2. Select the **PowerCore** target under TARGETS.
@@ -66,7 +54,7 @@ com.yourname.powercore.prototype
 
 7. Wait until the signing status no longer shows a red error.
 
-## 5. Connect and prepare your iPhone
+## 4. Connect and prepare your iPhone
 
 1. Connect the iPhone to the Mac using USB.
 2. Unlock the iPhone.
@@ -88,7 +76,7 @@ To run development-signed apps, the phone may require Developer Mode:
 
 If Developer Mode is not shown yet, reconnect the phone to Xcode and attempt one build; iOS commonly exposes the setting after Xcode prepares the device.
 
-## 6. Build and run
+## 5. Build and run
 
 1. Confirm the scheme at the top of Xcode says **PowerCore**.
 2. Confirm your iPhone is the selected destination.
@@ -96,7 +84,7 @@ If Developer Mode is not shown yet, reconnect the phone to Xcode and attempt one
 4. Xcode will compile, sign, install, and launch the app.
 5. Keep the iPhone unlocked during the first installation.
 
-## 7. First launch
+## 6. First launch
 
 1. Walk through the four Power Core story screens.
 2. Tap **Begin Discovery**.
@@ -104,16 +92,54 @@ If Developer Mode is not shown yet, reconnect the phone to Xcode and attempt one
 4. The app works immediately in demo mode without a physical Core.
 5. Use **Start Ride** to run the simulated speed, energy, distance, and mission experience.
 
-## 8. Connect the physical nRF52840 later
+## 7. Connect a physical Core
 
-The current nRF52840 Motion Project does not yet implement the Power Core BLE service. The app will only discover a toy after the firmware:
+`DEVICE-FIRMWARE/src/main.cpp` now has a first pass at the Power Core BLE
+service (advertises the service, Device Info, Live Status, Active Sound
+Slot — see `DEVICE-FIRMWARE/README.md`), but **it has never been run on
+real hardware** — connecting a freshly-flashed board will be the first
+real-world test of that code, not a known-working path.
 
-- Advertises service UUID `7A0A0001-8B3D-4F6E-9C2A-1E5B6D7F0001`
-- Exposes the Device Info characteristic
-- Exposes and notifies the Live Status characteristic
-- Uses the payloads documented in `FirmwareContract/POWERCORE_BLE_PROTOCOL.md`
+### Flash the board
 
-The app remains usable as a product prototype while that firmware work is underway.
+1. You need PlatformIO. If `pio` isn't already available, either:
+   - `pip install platformio`, or
+   - install the **PlatformIO IDE** extension in VS Code and open the
+     `DEVICE-FIRMWARE/` folder there.
+2. From `DEVICE-FIRMWARE/`, double-tap the board's reset button — it
+   should mount as a USB drive named `XIAO-SENSE`.
+3. Run:
+   ```bash
+   cd DEVICE-FIRMWARE
+   pio run --target upload
+   ```
+   This builds and copies the firmware onto the mounted drive; the board
+   reboots into the new firmware automatically.
+4. Sanity check before touching the app at all: does the toy still make
+   its normal startup jingle and bump/speed sounds when you move it? If
+   not, the flash didn't take or the board needs a power cycle — fix that
+   first.
+
+### Pair from the app
+
+1. On the Home tab, tap the status pill in the top-right corner (or open
+   **Connect Core** from wherever it's reachable in the current build).
+2. Tap **Scan for Power Cores**.
+3. If the firmware is advertising correctly, the toy should appear within
+   a few seconds — tap it to connect and confirm pairing.
+4. Once connected, Guardian Mode's battery tile and the Home tab's energy
+   meter should start reflecting live data instead of the demo simulation
+   (battery will read a hardcoded 100% for now — this board has no
+   battery-sense pin, see `DEVICE-FIRMWARE/README.md`).
+
+### What to actually watch for
+
+This isn't just "does it pair" — the firmware README flags a real,
+untested risk: turning on BLE lets the radio stack preempt the main
+loop's low-priority task, which could make the 16kHz audio tick stutter.
+While connected, listen closely for clicks or stutter in the bump/speed
+sounds that weren't there before. If it's clean, that's the actual
+milestone — pairing alone doesn't prove it.
 
 ## Common problems
 
@@ -140,7 +166,9 @@ Select the iPhone as the Xcode destination and attempt to run once, then check *
 
 - Confirm Bluetooth is enabled.
 - Confirm you allowed Bluetooth permission.
-- Remember that the current firmware does not yet advertise the Power Core service.
+- Confirm the board is actually running the flashed firmware (see
+  "Connect a physical Core" above) — an unflashed or unpowered board
+  won't advertise anything to find.
 
 ### The app opens in demo mode
 
