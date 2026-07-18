@@ -42,11 +42,11 @@ struct DeviceConnectView: View {
     }
 
     private var statusCard: some View {
-        NeonCard(accent: statusColor) {
+        NeonCard(accent: ble.connectionState.statusColor) {
             HStack(spacing: 12) {
-                Image(systemName: statusIcon)
+                Image(systemName: ble.connectionState.statusIcon)
                     .font(.title2)
-                    .foregroundStyle(statusColor)
+                    .foregroundStyle(ble.connectionState.statusColor)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("CORE LINK")
                         .font(.caption.bold())
@@ -125,6 +125,7 @@ struct DeviceConnectView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .disabled(isConnectionInFlight)
                 }
             }
         }
@@ -160,8 +161,20 @@ struct DeviceConnectView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .disabled(isConnectionInFlight)
                 }
             }
+        }
+    }
+
+    /// True while a connect attempt is already in progress — used to stop saved/
+    /// discovered rows from being tappable and racing a second concurrent connect.
+    private var isConnectionInFlight: Bool {
+        switch ble.connectionState {
+        case .connecting, .discoveringServices, .awaitingPairingConfirmation:
+            return true
+        case .unknown, .bluetoothOff, .scanning, .connected, .disconnected:
+            return false
         }
     }
 
@@ -201,7 +214,6 @@ struct DeviceConnectView: View {
                     }
                 }
             }
-            .onAppear { pairingNickname = "Nova" }
         }
     }
 
@@ -217,21 +229,4 @@ struct DeviceConnectView: View {
         }
     }
 
-    private var statusIcon: String {
-        switch ble.connectionState {
-        case .connected: return "checkmark.circle.fill"
-        case .bluetoothOff: return "bolt.slash.fill"
-        case .scanning, .connecting, .discoveringServices: return "dot.radiowaves.left.and.right"
-        default: return "link"
-        }
-    }
-
-    private var statusColor: Color {
-        switch ble.connectionState {
-        case .connected: return PowerCoreTheme.toxicGreen
-        case .bluetoothOff: return PowerCoreTheme.alert
-        case .scanning, .connecting, .discoveringServices: return PowerCoreTheme.energyBlue
-        default: return PowerCoreTheme.orange
-        }
-    }
 }

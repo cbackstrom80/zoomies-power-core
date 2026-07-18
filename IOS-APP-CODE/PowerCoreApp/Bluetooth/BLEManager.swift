@@ -67,6 +67,7 @@ final class BLEManager: NSObject, ObservableObject {
     private var negotiatedChunkSize = PowerCoreBLE.defaultChunkSize
     private var pendingUpload: PendingUpload?
     private let knownDeviceStore: KnownDeviceStore
+    private var pendingConnectTimeoutTask: Task<Void, Never>?
 
     init(knownDeviceStore: KnownDeviceStore) {
         self.knownDeviceStore = knownDeviceStore
@@ -91,18 +92,44 @@ final class BLEManager: NSObject, ObservableObject {
 
     func stopScanning() {
         central.stopScan()
+        reconnectByScanTarget = nil
     }
 
     func connect(to peripheral: CBPeripheral) {
+        // Ignore a second connect attempt while one is already in flight (or already
+        // connected) — otherwise two overlapping CoreBluetooth connections can race
+        // and leave connectedPeripheral/characteristics pointing at the wrong toy.
+        switch connectionState {
+        case .connecting, .discoveringServices, .awaitingPairingConfirmation, .connected:
+            return
+        case .unknown, .bluetoothOff, .scanning, .disconnected:
+            break
+        }
         stopScanning()
         connectionState = .connecting
         peripheral.delegate = self
         central.connect(peripheral, options: nil)
+        scheduleConnectTimeout(for: peripheral)
     }
 
     func disconnect() {
         guard let peripheral = connectedPeripheral else { return }
         central.cancelPeripheralConnection(peripheral)
+    }
+
+    /// CoreBluetooth doesn't guarantee `didFailToConnect` fires for a peripheral
+    /// that's cached (via `retrievePeripherals`) but no longer actually reachable —
+    /// without this, connectionState can sit at `.connecting` forever. Cancelled by
+    /// `didConnect`/`didFailToConnect`/`didDisconnectPeripheral` once CoreBluetooth
+    /// actually resolves the attempt.
+    private func scheduleConnectTimeout(for peripheral: CBPeripheral) {
+        pendingConnectTimeoutTask?.cancel()
+        pendingConnectTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard let self, !Task.isCancelled, self.connectionState == .connecting else { return }
+            self.central.cancelPeripheralConnection(peripheral)
+            self.connectionState = .disconnected("Couldn't reach this Core")
+        }
     }
 
     /// Called at app launch (or when returning to the device tab) to try
@@ -244,7 +271,12 @@ extension BLEManager: CBCentralManagerDelegate {
         Task { @MainActor in
             switch central.state {
             case .poweredOn:
-                if connectionState == .unknown { connectionState = .disconnected(nil) }
+                // Recover out of .unknown (first launch) and .bluetoothOff (the user
+                // just turned Bluetooth back on) — anything else (e.g. already
+                // .connected) should be left alone.
+                if connectionState == .unknown || connectionState == .bluetoothOff {
+                    connectionState = .disconnected(nil)
+                }
             case .poweredOff, .unauthorized, .unsupported:
                 connectionState = .bluetoothOff
             default:
@@ -274,6 +306,7 @@ extension BLEManager: CBCentralManagerDelegate {
 
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         Task { @MainActor in
+            pendingConnectTimeoutTask?.cancel()
             connectedPeripheral = peripheral
             connectionState = .discoveringServices
             peripheral.discoverServices([PowerCoreBLE.serviceUUID])
@@ -286,6 +319,7 @@ extension BLEManager: CBCentralManagerDelegate {
         error: Error?
     ) {
         Task { @MainActor in
+            pendingConnectTimeoutTask?.cancel()
             connectionState = .disconnected(error?.localizedDescription)
         }
     }
@@ -296,6 +330,7 @@ extension BLEManager: CBCentralManagerDelegate {
         error: Error?
     ) {
         Task { @MainActor in
+            pendingConnectTimeoutTask?.cancel()
             connectedPeripheral = nil
             audioChunkChar = nil
             transferControlChar = nil
@@ -307,6 +342,9 @@ extension BLEManager: CBCentralManagerDelegate {
             connectedDeviceInfo = nil
             liveStatus = nil
             encounterEvent = nil
+            pendingUpload = nil
+            transferState = .idle
+            reconnectByScanTarget = nil
             connectionState = .disconnected(error?.localizedDescription)
         }
     }
@@ -317,7 +355,13 @@ extension BLEManager: CBCentralManagerDelegate {
 extension BLEManager: CBPeripheralDelegate {
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        guard let service = peripheral.services?.first(where: { $0.uuid == PowerCoreBLE.serviceUUID }) else { return }
+        guard error == nil,
+              let service = peripheral.services?.first(where: { $0.uuid == PowerCoreBLE.serviceUUID }) else {
+            Task { @MainActor in
+                connectionState = .disconnected("Couldn't read this Core's services")
+            }
+            return
+        }
         peripheral.discoverCharacteristics(nil, for: service)
     }
 
@@ -326,7 +370,12 @@ extension BLEManager: CBPeripheralDelegate {
         didDiscoverCharacteristicsFor service: CBService,
         error: Error?
     ) {
-        guard let characteristics = service.characteristics else { return }
+        guard error == nil, let characteristics = service.characteristics else {
+            Task { @MainActor in
+                connectionState = .disconnected("Couldn't read this Core's services")
+            }
+            return
+        }
 
         Task { @MainActor in
             for characteristic in characteristics {
@@ -448,9 +497,14 @@ extension BLEManager: CBPeripheralDelegate {
 
         switch command {
         case .complete:
+            // Ignore a completion/error notification that arrives after cancelUpload()
+            // already cleared state — otherwise a stale in-flight notify for the
+            // cancelled transfer can flip transferState right back.
+            guard pendingUpload != nil else { return }
             transferState = .completed
             pendingUpload = nil
         case .error:
+            guard pendingUpload != nil else { return }
             let code = data.count > 1 ? data[1] : 0
             transferState = .failed("Device reported error code \(code)")
             pendingUpload = nil

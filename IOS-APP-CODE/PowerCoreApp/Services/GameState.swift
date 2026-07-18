@@ -22,6 +22,11 @@ final class GameState: ObservableObject {
 
     private let key = "com.powercore.toys.gameState.v3"
     private var rideTask: Task<Void, Never>?
+    /// Next rideElapsedSeconds threshold that awards passive ride energy —
+    /// a running threshold rather than `Int(rideElapsedSeconds) % 4 == 0`,
+    /// which double-fired whenever two consecutive 0.8s ticks floored to the
+    /// same multiple of 4.
+    private var nextEnergyAwardAt: TimeInterval = 4
 
     init() {
         if let data = UserDefaults.standard.data(forKey: key),
@@ -46,6 +51,7 @@ final class GameState: ObservableObject {
         rideDistanceKM = 0
         currentSpeedKPH = 8
         maxSpeedKPH = 8
+        nextEnergyAwardAt = 4
 
         rideTask?.cancel()
         rideTask = Task { [weak self] in
@@ -77,8 +83,9 @@ final class GameState: ObservableObject {
         profile.totalDistanceMeters += distanceIncrementKM * 1000
         resonanceStrength = min(100, max(8, Int(currentSpeedKPH * 2.7 + Double.random(in: -8...8))))
 
-        if Int(rideElapsedSeconds) % 4 == 0 {
+        if rideElapsedSeconds >= nextEnergyAwardAt {
             addEnergy(2, shouldSave: false)
+            nextEnergyAwardAt += 4
         }
 
         if let index = missions.firstIndex(where: { $0.type == .distance && !$0.isComplete }) {
@@ -138,8 +145,12 @@ final class GameState: ObservableObject {
         )
     }
 
-    func acceptEncounter() {
-        guard let encounter = nearbyCore else { return }
+    /// Takes the specific encounter the caller showed the user (rather than
+    /// implicitly reading `nearbyCore`) and only applies it if it's still the
+    /// pending one — guards against a new encounter replacing `nearbyCore`
+    /// while an EncounterSheet's confirm action is mid-flight.
+    func acceptEncounter(_ encounter: CoreEncounter) {
+        guard nearbyCore?.id == encounter.id else { return }
         encounters.insert(encounter, at: 0)
         profile.discoveredCoreIDs.insert(encounter.remoteCoreType.rawValue)
         addEnergy(encounter.energyEarned, shouldSave: false)
@@ -182,6 +193,7 @@ final class GameState: ObservableObject {
         rideDistanceKM = 0
         resonanceStrength = 34
         lastCrashDetectedAt = nil
+        nextEnergyAwardAt = 4
         save()
     }
 

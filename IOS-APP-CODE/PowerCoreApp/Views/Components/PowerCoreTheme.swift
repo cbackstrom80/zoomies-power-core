@@ -44,6 +44,35 @@ enum PowerCoreTheme {
     }
 }
 
+/// Single source of truth for how a connection state reads visually — CoreHomeView's
+/// status pill and DeviceConnectView's status card both defer to this instead of
+/// maintaining their own switches, which had drifted out of sync with each other.
+/// Titles stay per-screen (a home-tab pill wants a short label, the connect screen
+/// wants a full sentence), only icon/color are shared.
+extension BLEManager.ConnectionState {
+    var statusIcon: String {
+        switch self {
+        case .unknown: return "link"
+        case .bluetoothOff: return "bolt.slash.fill"
+        case .scanning, .connecting, .discoveringServices: return "dot.radiowaves.left.and.right"
+        case .awaitingPairingConfirmation: return "sparkles"
+        case .connected: return "checkmark.circle.fill"
+        case .disconnected: return "link"
+        }
+    }
+
+    var statusColor: Color {
+        switch self {
+        case .unknown: return PowerCoreTheme.energyBlue
+        case .bluetoothOff: return PowerCoreTheme.alert
+        case .scanning, .connecting, .discoveringServices: return PowerCoreTheme.energyBlue
+        case .awaitingPairingConfirmation: return PowerCoreTheme.cosmicViolet
+        case .connected: return PowerCoreTheme.toxicGreen
+        case .disconnected: return PowerCoreTheme.orange
+        }
+    }
+}
+
 struct PowerCoreBackground: View {
     var body: some View {
         ZStack {

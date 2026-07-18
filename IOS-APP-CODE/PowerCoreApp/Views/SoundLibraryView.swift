@@ -38,7 +38,7 @@ struct SoundLibraryView: View {
                     } label: {
                         Label("Import Audio File…", systemImage: "square.and.arrow.down")
                     }
-                    .disabled({ if case .connected = ble.connectionState { return false } else { return true } }())
+                    .disabled(!isConnected || isUploading)
                 } footer: {
                     Text("Clips are converted to mono 16kHz PCM and sent to the device over Bluetooth. Keep clips under \(Int(AudioConverter.maxClipSeconds))s.")
                 }
@@ -81,6 +81,18 @@ struct SoundLibraryView: View {
                 }
             )
         }
+    }
+
+    private var isConnected: Bool {
+        if case .connected = ble.connectionState { return true }
+        return false
+    }
+
+    /// A second import started while one is already uploading would clobber
+    /// BLEManager's pendingUpload and interleave two transfers — block it here too.
+    private var isUploading: Bool {
+        if case .uploading = ble.transferState { return true }
+        return false
     }
 
     private func handleImport(_ result: Result<URL, Error>) {

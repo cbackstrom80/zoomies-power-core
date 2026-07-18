@@ -53,8 +53,8 @@ struct CoreHomeView: View {
             Button { showingConnection = true } label: {
                 StatusPill(
                     title: connectionTitle,
-                    systemImage: connectionIcon,
-                    color: connectionColor
+                    systemImage: ble.connectionState.statusIcon,
+                    color: ble.connectionState.statusColor
                 )
             }
             .buttonStyle(.plain)
@@ -186,21 +186,6 @@ struct CoreHomeView: View {
         }
     }
 
-    private var connectionIcon: String {
-        switch ble.connectionState {
-        case .connected: return "dot.radiowaves.left.and.right"
-        case .bluetoothOff: return "bolt.slash"
-        default: return "link"
-        }
-    }
-
-    private var connectionColor: Color {
-        switch ble.connectionState {
-        case .connected: return PowerCoreTheme.toxicGreen
-        case .bluetoothOff: return PowerCoreTheme.alert
-        default: return PowerCoreTheme.energyBlue
-        }
-    }
 }
 
 struct EncounterSheet: View {
@@ -233,7 +218,7 @@ struct EncounterSheet: View {
                 Button {
                     withAnimation(.spring(response: 0.45, dampingFraction: 0.65)) { resonating = true }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        game.acceptEncounter()
+                        game.acceptEncounter(encounter)
                         dismiss()
                     }
                 } label: {

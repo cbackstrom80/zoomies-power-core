@@ -107,7 +107,13 @@ final class StoreManager: ObservableObject {
             for await result in Transaction.updates {
                 guard let self, let transaction = try? self.checkVerified(result) else { continue }
                 await MainActor.run {
-                    self.purchasedProductIDs.insert(transaction.productID)
+                    // A revoked/refunded transaction must drop the entitlement, not
+                    // just add to it — otherwise a refund never removes "Owned".
+                    if transaction.revocationDate != nil {
+                        self.purchasedProductIDs.remove(transaction.productID)
+                    } else {
+                        self.purchasedProductIDs.insert(transaction.productID)
+                    }
                 }
                 await transaction.finish()
             }

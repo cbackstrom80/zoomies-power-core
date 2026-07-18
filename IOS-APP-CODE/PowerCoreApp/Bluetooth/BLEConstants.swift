@@ -64,7 +64,7 @@ enum PowerCoreBLE {
         case error = 0x12
     }
 
-    enum SoundSlot: UInt8, CaseIterable, Identifiable {
+    enum SoundSlot: UInt8, CaseIterable, Identifiable, Codable {
         case bump = 0x00
         case speedLoop = 0x01
         case custom1 = 0x02

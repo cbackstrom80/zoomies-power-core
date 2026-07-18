@@ -98,6 +98,12 @@ final class KnownDeviceStore: ObservableObject {
     /// Forgets a toy locally. Per the plan doc's ownership/transfer notes,
     /// this is also where a future server-side "release this serial" call
     /// would go if a device is being sold or gifted.
+    ///
+    /// No caller does this yet, but whenever one is added: if `serialID` is
+    /// the currently-connected device, disconnect `BLEManager` *before*
+    /// calling this — forgetting a device doesn't currently tear down a live
+    /// BLE connection, so the app would keep talking to a toy it no longer
+    /// considers paired.
     func forget(serialID: UInt64) {
         devices.removeAll { $0.serialID == serialID }
         save()
