@@ -346,7 +346,10 @@ static void ble_status_tick() {
 }
 
 static void ble_setup() {
-  Bluefruit.begin();
+  bool beginOk = Bluefruit.begin();
+  Serial.print("[ble] Bluefruit.begin() returned ");
+  Serial.println(beginOk ? "true" : "false");
+
   Bluefruit.setName("Power Core");
   Bluefruit.Periph.setConnectCallback(ble_connect_callback);
   Bluefruit.Periph.setDisconnectCallback(ble_disconnect_callback);
@@ -356,32 +359,52 @@ static void ble_setup() {
   // against — so the service's begin() must come first, and every
   // characteristic for it must begin() consecutively with nothing else's
   // begin() interleaved.
-  ble_powercore_svc.begin();
+  err_t svcErr = ble_powercore_svc.begin();
+  Serial.print("[ble] service.begin() err_t = ");
+  Serial.println(svcErr);
 
   ble_device_info.setProperties(CHR_PROPS_READ);
   ble_device_info.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
   ble_device_info.setFixedLen(sizeof(powercore_device_info_v1_t));
-  ble_device_info.begin();
+  err_t diErr = ble_device_info.begin();
+  Serial.print("[ble] device_info.begin() err_t = ");
+  Serial.println(diErr);
   ble_populate_device_info();
 
   ble_live_status.setProperties(CHR_PROPS_NOTIFY);
   ble_live_status.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
   ble_live_status.setFixedLen(sizeof(powercore_live_status_v1_t));
-  ble_live_status.begin();
+  err_t lsErr = ble_live_status.begin();
+  Serial.print("[ble] live_status.begin() err_t = ");
+  Serial.println(lsErr);
 
   ble_active_sound.setProperties(CHR_PROPS_READ | CHR_PROPS_WRITE);
   ble_active_sound.setPermission(SECMODE_OPEN, SECMODE_OPEN);
   ble_active_sound.setFixedLen(1);
   ble_active_sound.setWriteCallback(ble_active_sound_write_callback);
-  ble_active_sound.begin();
+  err_t asErr = ble_active_sound.begin();
+  Serial.print("[ble] active_sound.begin() err_t = ");
+  Serial.println(asErr);
   ble_active_sound.write8(g_active_sound_slot);
 
+  // The primary advertising packet is capped at 31 bytes (legacy BLE). A
+  // 128-bit service UUID alone is 18 bytes on the wire (16-byte UUID +
+  // 2-byte AD header) -- adding the device name on top of that, as every
+  // *16-bit*-UUID Bluefruit example does, doesn't fit. Every Bluefruit
+  // example that advertises a 128-bit UUID puts the name in the separate
+  // scan-response packet instead (also 31 bytes, its own budget) -- same
+  // fix here.
   Bluefruit.Advertising.addService(ble_powercore_svc);
-  Bluefruit.Advertising.addName();
+  Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.restartOnDisconnect(true);
   Bluefruit.Advertising.setInterval(32, 244);  // in units of 0.625ms
   Bluefruit.Advertising.setFastTimeout(30);    // seconds in fast mode
-  Bluefruit.Advertising.start(0);              // 0 = advertise until connected
+  Serial.println("[ble] starting advertising...");
+  bool advOk = Bluefruit.Advertising.start(0); // 0 = advertise until connected
+  Serial.print("[ble] Advertising.start() returned ");
+  Serial.println(advOk ? "true" : "false");
+  Serial.print("[ble] isRunning() = ");
+  Serial.println(Bluefruit.Advertising.isRunning() ? "true" : "false");
 }
 
 
@@ -389,6 +412,16 @@ static void ble_setup() {
 // SETUP
 // =============================================================================
 void setup() {
+  Serial.begin(115200);
+  // Bounded wait for a host to actually open the port -- without this,
+  // TinyUSB CDC output written before anyone's listening can just be
+  // dropped. Bounded (not `while (!Serial)` forever) so a board with
+  // nothing attached still boots normally.
+  uint32_t waitStart = millis();
+  while (!Serial && millis() - waitStart < 5000) delay(10);
+  delay(200);
+  Serial.println("\n[boot] setup() start");
+
   pinMode(LED_RED,     OUTPUT); digitalWrite(LED_RED,     HIGH);
   pinMode(SPEAKER_PIN, OUTPUT);
   analogWrite(SPEAKER_PIN, 128);  // PWM mid-point = silence
@@ -399,7 +432,10 @@ void setup() {
   i2c_bus_recover();
   Wire.begin();
 
-  if (imu.begin() != 0) {
+  int imuStatus = imu.begin();
+  if (imuStatus != 0) {
+    Serial.print("[boot] IMU FAILED, status="); Serial.println(imuStatus);
+    Serial.println("[boot] entering blink-forever loop, BLE will never start");
     while (1) {
       digitalWrite(LED_RED, LOW);  delay(100);
       digitalWrite(LED_RED, HIGH); delay(100);
@@ -413,6 +449,7 @@ void setup() {
   analogWrite(SPEAKER_PIN, 128);
 
   ble_setup();
+  Serial.println("[boot] setup() complete");
 }
 
 

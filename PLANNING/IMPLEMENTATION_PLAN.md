@@ -63,19 +63,23 @@ rewrite:
 
 ## Phase 2 - Implement the Power Core BLE service
 
-**Status: first pass implemented, compiles clean, not yet hardware-verified.**
-`../DEVICE-FIRMWARE/src/main.cpp` now advertises the service and implements
+**Status: implemented and hardware-verified.**
+`../DEVICE-FIRMWARE/src/main.cpp` advertises the service and implements
 Device Info, Live Status, and Active Sound Slot (storage only — no
 playback wiring yet, deliberately deferred). Not yet implemented: audio
 transfer, encounter event. Not yet possible on this board: real battery
-percent (no VBAT pin). PlatformIO Core is now installed and `pio run`
-against the real `seeed_xiao_nrf52840_sense` toolchain succeeds with zero
-warnings (RAM 6.5%, Flash 29.9%) — but exit criteria below are still
-unverified until this actually runs on a physical toy. See
-`../DEVICE-FIRMWARE/README.md` for the real risk to watch for (BLE's
-SoftDevice task can preempt the audio loop) and
-`../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` §4 for how this phase gates
-both firmware OTA and sound-pack-over-BLE delivery.
+percent (no VBAT pin). Confirmed on real Seeed XIAO nRF52840 Sense
+hardware: `Bluefruit.begin()` succeeds, all GATT attributes register
+clean, advertising runs, and the device is reliably discoverable by name
+and service UUID from a real macOS CoreBluetooth scan. Getting here
+required fixing a real hardware bug — the board's SoftDevice/bootloader
+was corrupted or mismatched (present but not a working image), fixed by
+reflashing Seeed's official combined bootloader+SoftDevice via USB serial
+DFU — see `../DEVICE-FIRMWARE/README.md` for the full diagnosis and fix
+command. See that same file for the real remaining risk to watch for (BLE's
+SoftDevice task can preempt the audio loop — not yet tested with a
+connected central) and `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` §4 for
+how this phase gates both firmware OTA and sound-pack-over-BLE delivery.
 
 Use `../FirmwareContract/POWERCORE_BLE_PROTOCOL.md` as the contract between firmware and iOS.
 

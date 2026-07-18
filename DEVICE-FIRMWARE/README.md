@@ -20,32 +20,55 @@ one `loop()`. Sound data (`src/audio_samples.h`) is generated from
 `audio/*.wav` by `tools/wav_to_c.py` and baked into the binary at compile
 time; there is no runtime-writable audio storage yet.
 
-**BLE bring-up (Phase 2 minimum) has a first pass implemented, and now
-compiles clean.** `src/main.cpp` advertises the Power Core service and
-implements Device Info (read), Live Status (notify, 4Hz riding / 1Hz
-idle), and Active Sound Slot (read/write, storage only — writing it doesn't
-change playback yet, deliberately deferred until sound packs are real).
-Not implemented: audio chunk transfer, transfer control, encounter event,
-real battery sensing (this board variant has no VBAT pin), real speed
-(still a motion-intensity proxy). See
-`../PLANNING/IMPLEMENTATION_PLAN.md` (Phase 2) and
+**BLE bring-up (Phase 2 minimum) is implemented and hardware-verified.**
+`src/main.cpp` advertises the Power Core service and implements Device Info
+(read), Live Status (notify, 4Hz riding / 1Hz idle), and Active Sound Slot
+(read/write, storage only — writing it doesn't change playback yet,
+deliberately deferred until sound packs are real). Not implemented: audio
+chunk transfer, transfer control, encounter event, real battery sensing
+(this board variant has no VBAT pin), real speed (still a motion-intensity
+proxy). See `../PLANNING/IMPLEMENTATION_PLAN.md` (Phase 2) and
 `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` for what's next and how it's
 sequenced.
 
 Built with PlatformIO Core (`pio run`, `seeed_xiao_nrf52840_sense`
-environment): **`[SUCCESS]`, zero warnings**, RAM 6.5% (16,208 / 248,832
-bytes), Flash 29.9% (243,996 / 815,104 bytes) — confirms the
-`POWERCORE_FLASH_TOTAL_BYTES` constant in `src/main.cpp` matches the
-board's actual usable flash exactly. This only proves the code is valid
-C++ against the real Bluefruit52Lib/nRF52 Arduino core APIs — it has
-**not** run on physical hardware yet, so pairing and the SoftDevice/audio-
-tick interaction below are still unverified.
+environment): **`[SUCCESS]`, zero warnings**, RAM 6.5%, Flash ~30%.
+Confirmed on a real Seeed XIAO nRF52840 Sense board: `Bluefruit.begin()`
+returns `true`, all four GATT attributes (`err_t = 0`), advertising starts
+and stays running, and the device is reliably discoverable by name and
+service UUID from a real macOS CoreBluetooth scan.
 
-**Real risk to verify on hardware, not just "does it compile":** enabling
-the SoftDevice lets its higher-priority FreeRTOS task preempt `loop()`'s
-low-priority task. Nothing in this codebase can fix that from inside the
-sketch — the actual test is whether the 16kHz audio tick still sounds
-clean with a BLE central connected and Live Status notifying at 4Hz.
+**Real hardware bug found and fixed during bring-up:** the first flash of
+this BLE code hard-faulted (confirmed via a temporary `HardFault_Handler`
+override and boot-trace serial logging) every time inside
+`Bluefruit.begin()`, regardless of LF clock source or peripheral init
+order. Direct flash reads at the SoftDevice's address range (0x1000-0x26FFF)
+showed non-blank data, so the SoftDevice wasn't missing — it was present
+but not a working S140 v7.3.0 image (most likely overwritten at some point
+by a different firmware stack previously flashed to this same physical
+board). Fixed by reflashing Seeed's official combined bootloader+SoftDevice
+DFU package
+(`Seeed_XIAO_nRF52840_Sense_bootloader-0.6.2_s140_7.3.0.zip` from
+[Seeed-Studio/Adafruit_nRF52_Arduino](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino))
+over USB serial DFU using `adafruit-nrfutil` (`pipx install
+adafruit-nrfutil`) — no hardware debugger required:
+
+```bash
+adafruit-nrfutil dfu serial --package Seeed_XIAO_nRF52840_Sense_bootloader-0.6.2_s140_7.3.0.zip \
+  -p /dev/cu.usbmodemXXXX -b 115200 --touch 1200
+```
+
+This only needs to be done once per board (assuming nothing overwrites the
+bootloader/SoftDevice region again). If a freshly-received or previously
+CircuitPython/other-firmware board hard-faults the same way on
+`Bluefruit.begin()`, this is the fix.
+
+**Real risk still to verify on hardware:** enabling the SoftDevice lets its
+higher-priority FreeRTOS task preempt `loop()`'s low-priority task. Nothing
+in this codebase can fix that from inside the sketch — the actual test is
+whether the 16kHz audio tick still sounds clean with a BLE central
+connected and Live Status notifying at 4Hz. Not yet tested (requires a
+connected central, not just a scanner).
 
 Flashing today is manual: double-tap reset to mount the board as a USB drive
 (`XIAO-SENSE`), then `pio run --target upload` copies a `.uf2` onto it (see
