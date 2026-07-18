@@ -63,10 +63,19 @@ rewrite:
 
 ## Phase 2 - Implement the Power Core BLE service
 
-**Status: not started — this is the next real gap.** `../DEVICE-FIRMWARE/src/main.cpp`
-has no BLE code at all today; nothing implements the contract below yet.
-See `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` §4 for how this phase
-gates both firmware OTA and sound-pack-over-BLE delivery.
+**Status: first pass implemented, not yet hardware-verified.**
+`../DEVICE-FIRMWARE/src/main.cpp` now advertises the service and implements
+Device Info, Live Status, and Active Sound Slot (storage only — no
+playback wiring yet, deliberately deferred). Not yet implemented: audio
+transfer, encounter event. Not yet possible on this board: real battery
+percent (no VBAT pin). Exit criteria below are unverified until this runs
+on a physical toy — no PlatformIO toolchain is available in the
+environment this was built in, so this hasn't even been compile-checked
+yet, only written against the real library API and board files. See
+`../DEVICE-FIRMWARE/README.md` for the real risk to watch for (BLE's
+SoftDevice task can preempt the audio loop) and
+`../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` §4 for how this phase gates
+both firmware OTA and sound-pack-over-BLE delivery.
 
 Use `../FirmwareContract/POWERCORE_BLE_PROTOCOL.md` as the contract between firmware and iOS.
 

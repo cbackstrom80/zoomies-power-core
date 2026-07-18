@@ -4,8 +4,15 @@
 // =============================================================================
 
 #include <Arduino.h>
+#include <bluefruit.h>
 #include "LSM6DS3.h"
 #include "Wire.h"
+
+// Single source of truth for the BLE wire contract, shared with the app
+// side (mirrored in IOS-APP-CODE/PowerCoreApp/Bluetooth/BLEConstants.swift)
+// — including it directly means this firmware's struct layout can never
+// silently drift from what the app decodes.
+#include "../../FirmwareContract/powercore_ble_protocol.h"
 
 #if __has_include("audio_samples.h")
   #include "audio_samples.h"
@@ -20,6 +27,21 @@
 // =============================================================================
 
 #define SPEAKER_PIN         2       // D0 (P0.02) → amp signal in
+
+// First firmware build that speaks the Power Core BLE contract at all.
+#define FW_VERSION_MAJOR    1
+#define FW_VERSION_MINOR    0
+
+// == PowerCoreBLE.ModelType.bikeToyV1 on the app side. NOT the
+// powercore_core_kind enum from the contract header (POWERCORE_ROCKET
+// etc.) — that's for collectible Core types, unrelated to device model.
+#define POWERCORE_MODEL_TYPE 0x01
+
+// From seeed_xiao_nrf52840_sense.json's upload.maximum_size — the app-
+// usable flash after the SoftDevice + bootloader, already reconciled
+// against their overhead (a few KB off from naively reading the linker
+// script's FLASH region).
+#define POWERCORE_FLASH_TOTAL_BYTES 815104UL
 
 // Bump threshold — dynamic: base + (current vibration level × scale factor).
 // On a smooth road (low vib) threshold stays near BASE → sensitive to bumps.
@@ -69,6 +91,20 @@ float    bump_pitch      = 1.0f;
 float    loop_pos        = 0.0f;   // position in the speed loop (fractional sample index)
 float    loop_pitch      = 1.0f;
 uint32_t last_bump_ms    = 0;      // millis() when the last bump fired (cooldown)
+
+// BLE — Power Core custom GATT service (see FirmwareContract/).
+BLEService        ble_powercore_svc = BLEService(POWERCORE_SERVICE_UUID);
+BLECharacteristic ble_device_info   = BLECharacteristic(POWERCORE_DEVICE_INFO_UUID);
+BLECharacteristic ble_live_status   = BLECharacteristic(POWERCORE_LIVE_STATUS_UUID);
+BLECharacteristic ble_active_sound  = BLECharacteristic(POWERCORE_ACTIVE_SOUND_UUID);
+
+// Written on the BLE stack's task via ble_active_sound_write_callback(),
+// read every audio_tick() on the loop() task — different FreeRTOS tasks,
+// but a single-byte aligned access is already atomic on Cortex-M4, so no
+// lock is needed. volatile only, so the compiler doesn't cache it across
+// the tight loop. Storage-only for now — see ble_active_sound_write_callback().
+volatile uint8_t g_active_sound_slot = 0x01;  // default: speedLoop
+uint16_t         g_status_sequence   = 0;
 
 
 // =============================================================================
@@ -208,6 +244,148 @@ static void imu_update() {
 
 
 // =============================================================================
+// BLUETOOTH LE — Power Core custom GATT service
+//
+// Minimum service per PLANNING/IMPLEMENTATION_PLAN.md Phase 2: advertise,
+// Device Info (read), Live Status (notify), Active Sound Slot (read/write).
+// Audio transfer, encounter events, and real battery/speed sensing are
+// out of scope here — see the header comment above and the phase plan.
+//
+// Turning BLE on at all lets the SoftDevice's higher-priority FreeRTOS
+// task preempt loop()'s low-priority task — there's no in-sketch fix for
+// that, it's how the framework schedules things. The real test for this
+// feature isn't "does it compile", it's "does the 16kHz audio tick still
+// sound clean with a central connected and Live Status notifying at 4Hz".
+// =============================================================================
+
+static uint64_t read_factory_serial() {
+  // Factory-unique nRF52840 ID — the same source KnownDevice.swift's doc
+  // comment on the app side already assumes.
+  return ((uint64_t)NRF_FICR->DEVICEID[1] << 32) | NRF_FICR->DEVICEID[0];
+}
+
+static void ble_populate_device_info() {
+  extern uint32_t __etext;  // linker-provided end-of-.text symbol
+
+  powercore_device_info_v1_t info;
+  info.serial_id_le         = read_factory_serial();
+  info.model_type           = POWERCORE_MODEL_TYPE;
+  info.firmware_major       = FW_VERSION_MAJOR;
+  info.firmware_minor       = FW_VERSION_MINOR;
+  // Best-effort: app .text+.rodata size from FLASH origin (see the S140
+  // linker script). Excludes the .data init copy — deliberately
+  // approximate, per the protocol doc's own allowance for this field.
+  info.flash_used_bytes_le  = (uint32_t)&__etext - 0x27000UL;
+  info.flash_total_bytes_le = POWERCORE_FLASH_TOTAL_BYTES;
+  info.reserved             = 0;
+
+  // Set once at boot, not per-connect — the GATT attribute table persists
+  // this value across connects/disconnects on its own.
+  ble_device_info.write((uint8_t*)&info, sizeof(info));
+}
+
+static void ble_active_sound_write_callback(uint16_t conn_hdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
+  (void)conn_hdl;
+  (void)chr;
+  if (len != 1 || data[0] > 0x04) return;  // ignore malformed/out-of-range writes
+  g_active_sound_slot = data[0];
+  // Storage only — see the comment on g_active_sound_slot's declaration.
+  // The SoftDevice already persisted data[0] into the attribute table
+  // before this callback fired, so a subsequent GATT read already
+  // reflects it; no chr->write() needed here.
+}
+
+static void ble_connect_callback(uint16_t conn_hdl) {
+  (void)conn_hdl;
+  // No per-connection app state to reset — Live Status simply starts
+  // flowing to this connection on the next ble_status_tick().
+}
+
+static void ble_disconnect_callback(uint16_t conn_hdl, uint8_t reason) {
+  (void)conn_hdl;
+  (void)reason;
+  // Advertising auto-restarts via restartOnDisconnect(true) in ble_setup().
+  // g_active_sound_slot intentionally persists across disconnect — it's a
+  // device-level choice, not per-connection state (it does reset on power
+  // loss, since it's RAM-only).
+}
+
+static void ble_status_tick() {
+  if (!Bluefruit.connected()) return;
+
+  powercore_live_status_v1_t status;
+  status.protocol_version = POWERCORE_PROTOCOL_VERSION;
+
+  // PLACEHOLDER — no VBAT/battery-sense pin exists on this board variant
+  // (confirmed against the Seeed_XIAO_nRF52840_Sense variant.h: only
+  // PIN_LED_CHG and PIN_IMU_POWER are defined). Not a real reading; needs
+  // hardware investigation (external divider onto a spare analog pin)
+  // before this means anything.
+  status.battery_percent = 100;
+
+  uint8_t flags = 0;
+  if (in_motion)        flags |= POWERCORE_FLAG_IN_MOTION;
+  if (bump_pos >= 0.0f) flags |= POWERCORE_FLAG_IMPACT_CANDIDATE;
+  // POWERCORE_FLAG_NIGHT_LIGHTING / POWERCORE_FLAG_NEARBY_CORE: no
+  // corresponding firmware capability exists yet (lighting feature /
+  // Core-to-Core scanning are later phases) — always 0 here.
+  status.flags    = flags;
+  status.reserved = 0;
+
+  // Motion-intensity proxy, NOT validated true speed — the protocol doc
+  // explicitly allows this until a real speed source (wheel sensor/GPS)
+  // exists; see PLANNING/IMPLEMENTATION_PLAN.md Phase 3.
+  status.speed_deci_kph_le      = (uint16_t)(speed_norm * 300.0f);
+  status.motion_magnitude_mg_le = (uint16_t)(vib_rms * 1000.0f);
+  // PLACEHOLDER — no Core-to-Core resonance detection yet (later phase).
+  status.resonance_strength     = 0;
+  status.active_sound_slot      = g_active_sound_slot;
+  status.sequence_le            = g_status_sequence++;
+
+  ble_live_status.notify((uint8_t*)&status, sizeof(status));
+}
+
+static void ble_setup() {
+  Bluefruit.begin();
+  Bluefruit.setName("Power Core");
+  Bluefruit.Periph.setConnectCallback(ble_connect_callback);
+  Bluefruit.Periph.setDisconnectCallback(ble_disconnect_callback);
+
+  // Note: a BLECharacteristic's begin() attaches to whichever BLEService
+  // was *most recently* begin()'d, not the one it was constructed
+  // against — so the service's begin() must come first, and every
+  // characteristic for it must begin() consecutively with nothing else's
+  // begin() interleaved.
+  ble_powercore_svc.begin();
+
+  ble_device_info.setProperties(CHR_PROPS_READ);
+  ble_device_info.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+  ble_device_info.setFixedLen(sizeof(powercore_device_info_v1_t));
+  ble_device_info.begin();
+  ble_populate_device_info();
+
+  ble_live_status.setProperties(CHR_PROPS_NOTIFY);
+  ble_live_status.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+  ble_live_status.setFixedLen(sizeof(powercore_live_status_v1_t));
+  ble_live_status.begin();
+
+  ble_active_sound.setProperties(CHR_PROPS_READ | CHR_PROPS_WRITE);
+  ble_active_sound.setPermission(SECMODE_OPEN, SECMODE_OPEN);
+  ble_active_sound.setFixedLen(1);
+  ble_active_sound.setWriteCallback(ble_active_sound_write_callback);
+  ble_active_sound.begin();
+  ble_active_sound.write8(g_active_sound_slot);
+
+  Bluefruit.Advertising.addService(ble_powercore_svc);
+  Bluefruit.Advertising.addName();
+  Bluefruit.Advertising.restartOnDisconnect(true);
+  Bluefruit.Advertising.setInterval(32, 244);  // in units of 0.625ms
+  Bluefruit.Advertising.setFastTimeout(30);    // seconds in fast mode
+  Bluefruit.Advertising.start(0);              // 0 = advertise until connected
+}
+
+
+// =============================================================================
 // SETUP
 // =============================================================================
 void setup() {
@@ -228,23 +406,28 @@ void setup() {
     }
   }
 
-  // Startup jingle
+  // Startup jingle — plays first, unaffected by BLE bring-up below.
   playTone(523, 80);
   playTone(659, 80);
   playTone(784, 120);
   analogWrite(SPEAKER_PIN, 128);
+
+  ble_setup();
 }
 
 
 // =============================================================================
 // MAIN LOOP
-// Two independent timers:
-//   • Audio tick  every 62µs  (16kHz) — tight timing, no I2C here
-//   • IMU update  every 20ms  (50Hz)  — reads I2C, updates state
+// Three independent timers, checked in this order so BLE work never
+// delays the two above it within a single iteration:
+//   • Audio tick    every 62µs   (16kHz) — tight timing, no I2C here
+//   • IMU update    every 20ms   (50Hz)  — reads I2C, updates state
+//   • BLE status    every 250ms/1s — Live Status notify, gated on connection
 // =============================================================================
 void loop() {
-  static uint32_t next_audio_us = 0;
-  static uint32_t next_imu_us   = 0;
+  static uint32_t next_audio_us  = 0;
+  static uint32_t next_imu_us    = 0;
+  static uint32_t next_status_ms = 0;
 
   uint32_t now = micros();
 
@@ -256,5 +439,14 @@ void loop() {
   if ((int32_t)(now - next_imu_us) >= 0) {
     next_imu_us += IMU_PERIOD_US;
     imu_update();
+  }
+
+  uint32_t now_ms = millis();
+  if ((int32_t)(now_ms - next_status_ms) >= 0) {
+    // 4Hz while riding (inside the protocol doc's 2-5Hz band), 1Hz idle
+    // (inside its 0.2-1Hz band).
+    uint32_t period_ms = in_motion ? 250UL : 1000UL;
+    next_status_ms = now_ms + period_ms;
+    ble_status_tick();
   }
 }

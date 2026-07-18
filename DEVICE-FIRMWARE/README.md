@@ -20,11 +20,23 @@ one `loop()`. Sound data (`src/audio_samples.h`) is generated from
 `audio/*.wav` by `tools/wav_to_c.py` and baked into the binary at compile
 time; there is no runtime-writable audio storage yet.
 
-**There is no BLE code in this firmware.** Nothing here implements the GATT
-service described in `../FirmwareContract/POWERCORE_BLE_PROTOCOL.md`, which
-the iOS app already speaks. See `../PLANNING/IMPLEMENTATION_PLAN.md` (Phase 2)
-and `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` for what that requires and
-how it's sequenced.
+**BLE bring-up (Phase 2 minimum) has a first pass implemented, not yet
+hardware-verified.** `src/main.cpp` now advertises the Power Core service
+and implements Device Info (read), Live Status (notify, 4Hz riding / 1Hz
+idle), and Active Sound Slot (read/write, storage only — writing it doesn't
+change playback yet, deliberately deferred until sound packs are real).
+Not implemented: audio chunk transfer, transfer control, encounter event,
+real battery sensing (this board variant has no VBAT pin), real speed
+(still a motion-intensity proxy). See
+`../PLANNING/IMPLEMENTATION_PLAN.md` (Phase 2) and
+`../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` for what's next and how it's
+sequenced.
+
+**Real risk to verify on hardware, not just "does it compile":** enabling
+the SoftDevice lets its higher-priority FreeRTOS task preempt `loop()`'s
+low-priority task. Nothing in this codebase can fix that from inside the
+sketch — the actual test is whether the 16kHz audio tick still sounds
+clean with a BLE central connected and Live Status notifying at 4Hz.
 
 Flashing today is manual: double-tap reset to mount the board as a USB drive
 (`XIAO-SENSE`), then `pio run --target upload` copies a `.uf2` onto it (see
