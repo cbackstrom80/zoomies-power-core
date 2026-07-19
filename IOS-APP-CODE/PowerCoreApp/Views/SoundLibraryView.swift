@@ -34,99 +34,103 @@ struct SoundLibraryView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Built-in") {
-                    ForEach(SoundPack.builtIns) { pack in
-                        HStack {
-                            Image(systemName: "waveform")
-                            Text(pack.name)
-                            Spacer()
-                        }
-                    }
-                }
-
-                Section("Core Voices") {
-                    ForEach(ownedVoicePacks) { pack in
-                        Button {
-                            if let voiceIndex = pack.voiceIndex {
-                                ble.setActiveVoice(voiceIndex)
-                            }
-                        } label: {
+            ZStack {
+                PowerCoreBackground()
+                List {
+                    Section("Built-in") {
+                        ForEach(SoundPack.builtIns) { pack in
                             HStack {
-                                Image(systemName: "waveform.circle")
-                                VStack(alignment: .leading) {
-                                    Text(pack.name)
-                                    if let description = pack.description {
-                                        Text(description)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
+                                Image(systemName: "waveform")
+                                Text(pack.name)
                                 Spacer()
-                                if ble.activeVoice == pack.voiceIndex {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.green)
-                                }
                             }
                         }
-                        .disabled(!isConnected)
                     }
 
-                    Button {
-                        isStorePresented = true
-                    } label: {
-                        Label("Get More Voices", systemImage: "cart")
-                    }
-                }
-
-                Section("Your Sounds") {
-                    if ownedPacks.isEmpty {
-                        Text("Purchased packs will appear here once installed.")
-                            .foregroundStyle(.secondary)
-                            .font(.footnote)
-                    } else {
-                        ForEach(ownedPacks) { pack in
+                    Section("Core Voices") {
+                        ForEach(ownedVoicePacks) { pack in
                             Button {
-                                pendingInstallPack = pack
-                                isInstallSlotPickerPresented = true
+                                if let voiceIndex = pack.voiceIndex {
+                                    ble.setActiveVoice(voiceIndex)
+                                }
                             } label: {
                                 HStack {
-                                    Image(systemName: "waveform")
-                                    Text(pack.name)
+                                    Image(systemName: "waveform.circle")
+                                    VStack(alignment: .leading) {
+                                        Text(pack.name)
+                                        if let description = pack.description {
+                                            Text(description)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
                                     Spacer()
-                                    Text("INSTALL").font(.caption.bold())
+                                    if ble.activeVoice == pack.voiceIndex {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(.green)
+                                    }
                                 }
                             }
-                            .disabled(!isConnected || isUploading)
+                            .disabled(!isConnected)
+                        }
+
+                        Button {
+                            isStorePresented = true
+                        } label: {
+                            Label("Get More Voices", systemImage: "cart")
                         }
                     }
 
-                    Button {
-                        isStorePresented = true
-                    } label: {
-                        Label("Get More Sounds", systemImage: "cart")
-                    }
-                }
+                    Section("Your Sounds") {
+                        if ownedPacks.isEmpty {
+                            Text("Purchased packs will appear here once installed.")
+                                .foregroundStyle(.secondary)
+                                .font(.footnote)
+                        } else {
+                            ForEach(ownedPacks) { pack in
+                                Button {
+                                    pendingInstallPack = pack
+                                    isInstallSlotPickerPresented = true
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "waveform")
+                                        Text(pack.name)
+                                        Spacer()
+                                        Text("INSTALL").font(.caption.bold())
+                                    }
+                                }
+                                .disabled(!isConnected || isUploading)
+                            }
+                        }
 
-                Section {
-                    Button {
-                        isImporterPresented = true
-                    } label: {
-                        Label("Import Audio File…", systemImage: "square.and.arrow.down")
+                        Button {
+                            isStorePresented = true
+                        } label: {
+                            Label("Get More Sounds", systemImage: "cart")
+                        }
                     }
-                    .disabled(!isConnected || isUploading)
-                } footer: {
-                    Text("Clips are converted to mono 16kHz PCM and sent to the device over Bluetooth. Keep clips under \(Int(AudioConverter.maxClipSeconds))s.")
-                }
 
-                if case .uploading(let progress) = ble.transferState {
-                    Section("Uploading") {
-                        ProgressView(value: progress)
-                        Button("Cancel", role: .destructive) {
-                            ble.cancelUpload()
+                    Section {
+                        Button {
+                            isImporterPresented = true
+                        } label: {
+                            Label("Import Audio File…", systemImage: "square.and.arrow.down")
+                        }
+                        .disabled(!isConnected || isUploading)
+                    } footer: {
+                        Text("Clips are converted to mono 16kHz PCM and sent to the device over Bluetooth. Keep clips under \(Int(AudioConverter.maxClipSeconds))s.")
+                    }
+
+                    if case .uploading(let progress) = ble.transferState {
+                        Section("Uploading") {
+                            ProgressView(value: progress)
+                            Button("Cancel", role: .destructive) {
+                                ble.cancelUpload()
+                            }
                         }
                     }
                 }
+                .scrollContentBackground(.hidden)
             }
             .navigationTitle("Sounds")
             .fileImporter(

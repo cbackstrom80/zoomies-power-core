@@ -13,7 +13,7 @@ struct MissionsView: View {
                             Text("MISSION CONTROL")
                                 .font(PowerCoreTheme.displayFont(28))
                             Text("Every ride restores a piece of the meteor's lost signal.")
-                                .foregroundStyle(.white.opacity(0.62))
+                                .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.62))
                         }
                         .padding(.top, 12)
 
@@ -52,7 +52,7 @@ struct MissionsView: View {
                 }
                 Text(mission.story)
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.66))
+                    .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.66))
                 EnergyBar(progress: mission.progressFraction, color: accent)
                 HStack {
                     Text(mission.isComplete ? "TRANSMISSION COMPLETE" : mission.progressLabel.uppercased())
@@ -62,7 +62,7 @@ struct MissionsView: View {
                     if let expiry = mission.expiresAt, !mission.isComplete {
                         Text(expiry, style: .relative)
                             .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.46))
+                            .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.46))
                     }
                 }
             }

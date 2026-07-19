@@ -47,7 +47,7 @@ struct CoreHomeView: View {
                     .font(PowerCoreTheme.displayFont(30))
                 Text(game.profile.type.rawValue)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.64))
+                    .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.64))
             }
             Spacer()
             Button { showingConnection = true } label: {
@@ -91,7 +91,7 @@ struct CoreHomeView: View {
                             .font(.headline.bold())
                         Text("\(game.profile.energy) / \(game.profile.energyToNextLevel) ENERGY")
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.58))
+                            .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.58))
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 3) {
@@ -99,7 +99,7 @@ struct CoreHomeView: View {
                             .font(.headline.bold())
                         Text("\(game.profile.rideStreakDays) DAY STREAK")
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.58))
+                            .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.58))
                     }
                 }
             }
@@ -124,11 +124,11 @@ struct CoreHomeView: View {
                         .font(.title3.bold())
                     Text(mission.story)
                         .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.66))
+                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.66))
                     EnergyBar(progress: mission.progressFraction, color: PowerCoreTheme.cosmicViolet)
                     Text(mission.progressLabel.uppercased())
                         .font(.caption2.bold())
-                        .foregroundStyle(.white.opacity(0.54))
+                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.54))
                 }
             }
         }
@@ -148,11 +148,11 @@ struct CoreHomeView: View {
                             .foregroundStyle(PowerCoreTheme.energyBlue)
                         Text("3 riders broadcasting nearby")
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.68))
+                            .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.68))
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.5))
                 }
             }
         }
@@ -218,7 +218,7 @@ struct EncounterSheet: View {
         ZStack {
             PowerCoreBackground()
             VStack(spacing: 18) {
-                Capsule().fill(.white.opacity(0.25)).frame(width: 44, height: 5)
+                Capsule().fill(PowerCoreTheme.textPrimary.opacity(0.25)).frame(width: 44, height: 5)
                 Text("CORE RESONANCE")
                     .font(.caption.bold())
                     .tracking(3)
@@ -230,7 +230,7 @@ struct EncounterSheet: View {
                     .multilineTextAlignment(.center)
                 Text("Two meteor shards are close enough to restore part of the original signal.")
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.68))
+                    .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.68))
                 HStack(spacing: 12) {
                     MetricTile(title: "Signal", value: "\(encounter.signalStrength)%", systemImage: "wave.3.right", color: PowerCoreTheme.cosmicViolet)
                     MetricTile(title: "Bonus", value: "+\(encounter.energyEarned)", systemImage: "bolt.fill", color: PowerCoreTheme.orange)

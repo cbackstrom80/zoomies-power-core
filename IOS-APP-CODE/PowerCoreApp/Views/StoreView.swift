@@ -12,39 +12,43 @@ struct StoreView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if !account.isSignedIn {
-                    Section {
-                        Button {
-                            account.signIn()
-                        } label: {
-                            if account.isSigningIn {
-                                ProgressView()
-                            } else {
-                                Label("Sign in with Apple", systemImage: "apple.logo")
+            ZStack {
+                PowerCoreBackground()
+                List {
+                    if !account.isSignedIn {
+                        Section {
+                            Button {
+                                account.signIn()
+                            } label: {
+                                if account.isSigningIn {
+                                    ProgressView()
+                                } else {
+                                    Label("Sign in with Apple", systemImage: "apple.logo")
+                                }
+                            }
+                            .disabled(account.isSigningIn)
+                        } footer: {
+                            Text("Sign in to buy and restore sound packs.")
+                        }
+                    } else if store.isLoadingProducts {
+                        ProgressView("Loading sound packs…")
+                    } else if store.products.isEmpty {
+                        ContentUnavailableIfAvailable()
+                    } else {
+                        ForEach(store.products) { product in
+                            ProductRow(product: product)
+                        }
+                    }
+
+                    if account.isSignedIn {
+                        Section {
+                            Button("Restore Purchases") {
+                                Task { await store.restorePurchases() }
                             }
                         }
-                        .disabled(account.isSigningIn)
-                    } footer: {
-                        Text("Sign in to buy and restore sound packs.")
-                    }
-                } else if store.isLoadingProducts {
-                    ProgressView("Loading sound packs…")
-                } else if store.products.isEmpty {
-                    ContentUnavailableIfAvailable()
-                } else {
-                    ForEach(store.products) { product in
-                        ProductRow(product: product)
                     }
                 }
-
-                if account.isSignedIn {
-                    Section {
-                        Button("Restore Purchases") {
-                            Task { await store.restorePurchases() }
-                        }
-                    }
-                }
+                .scrollContentBackground(.hidden)
             }
             .navigationTitle("Sound Store")
             .refreshable {

@@ -4,6 +4,7 @@ import CoreBluetooth
 struct DeviceConnectView: View {
     @EnvironmentObject private var ble: BLEManager
     @EnvironmentObject private var knownDeviceStore: KnownDeviceStore
+    @EnvironmentObject private var skinManager: SkinManager
     @Environment(\.dismiss) private var dismiss
     @State private var isAddingCore = false
     @State private var pairingNickname = ""
@@ -42,7 +43,7 @@ struct DeviceConnectView: View {
                 SoundLibraryView()
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(skinManager.current == .cosmicMeteor ? .dark : .light)
     }
 
     private var statusCard: some View {
@@ -76,7 +77,7 @@ struct DeviceConnectView: View {
                     LabeledContent("Firmware", value: info.firmwareDisplay)
                     LabeledContent("Serial", value: info.serialSuffix)
                 }
-                Divider().overlay(.white.opacity(0.1))
+                Divider().overlay(PowerCoreTheme.textPrimary.opacity(0.1))
                 Text("ACTIVE SOUND")
                     .font(.caption.bold())
                 ForEach(PowerCoreBLE.SoundSlot.allCases) { slot in
@@ -115,7 +116,7 @@ struct DeviceConnectView: View {
                 Text("MY CORES")
                     .font(.caption.bold())
                     .tracking(1)
-                    .foregroundStyle(.white.opacity(0.58))
+                    .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.58))
                 ForEach(knownDeviceStore.devices) { device in
                     Button { ble.reconnect(to: device) } label: {
                         NeonCard(accent: PowerCoreTheme.energyBlue) {
@@ -126,7 +127,7 @@ struct DeviceConnectView: View {
                                     Text(device.nickname).font(.headline)
                                     Text("\(device.modelType.displayName) - \(device.firmwareDisplay)")
                                         .font(.caption)
-                                        .foregroundStyle(.white.opacity(0.58))
+                                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.58))
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right")
@@ -154,7 +155,7 @@ struct DeviceConnectView: View {
                 if ble.discoveredDevices.isEmpty {
                     ProgressView("Searching for nearby shards...")
                         .tint(PowerCoreTheme.energyBlue)
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.7))
                         .padding()
                 }
                 ForEach(ble.discoveredDevices, id: \.identifier) { peripheral in

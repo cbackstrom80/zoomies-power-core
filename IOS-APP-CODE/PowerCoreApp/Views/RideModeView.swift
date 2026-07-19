@@ -18,7 +18,7 @@ struct RideModeView: View {
                                 Text(game.isRiding ? "CORE ONLINE" : "READY FOR MOTION")
                                     .font(.caption.bold())
                                     .tracking(1.5)
-                                    .foregroundStyle(game.isRiding ? PowerCoreTheme.toxicGreen : .white.opacity(0.58))
+                                    .foregroundStyle(game.isRiding ? PowerCoreTheme.toxicGreen : PowerCoreTheme.textPrimary.opacity(0.58))
                             }
                             Spacer()
                             StatusPill(
@@ -50,9 +50,9 @@ struct RideModeView: View {
                         NeonCard(accent: accent) {
                             HStack {
                                 rideValue(title: "RIDE TIME", value: formattedTime)
-                                Divider().overlay(.white.opacity(0.15))
+                                Divider().overlay(PowerCoreTheme.textPrimary.opacity(0.15))
                                 rideValue(title: "DISTANCE", value: String(format: "%.2f KM", game.rideDistanceKM))
-                                Divider().overlay(.white.opacity(0.15))
+                                Divider().overlay(PowerCoreTheme.textPrimary.opacity(0.15))
                                 rideValue(title: "MAX", value: String(format: "%.0f KPH", game.maxSpeedKPH))
                             }
                         }
@@ -91,7 +91,7 @@ struct RideModeView: View {
         VStack(spacing: 6) {
             Text(title)
                 .font(.caption2.bold())
-                .foregroundStyle(.white.opacity(0.52))
+                .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.52))
             Text(value)
                 .font(.headline.monospacedDigit().bold())
                 .minimumScaleFactor(0.65)
@@ -108,7 +108,7 @@ private struct SpeedGauge: View {
     var body: some View {
         ZStack {
             Circle()
-                .stroke(.white.opacity(0.07), lineWidth: 22)
+                .stroke(PowerCoreTheme.textPrimary.opacity(0.07), lineWidth: 22)
             Circle()
                 .trim(from: 0.12, to: 0.12 + progress * 0.76)
                 .stroke(
@@ -130,7 +130,7 @@ private struct SpeedGauge: View {
                 Text("KM/H")
                     .font(.caption.bold())
                     .tracking(2)
-                    .foregroundStyle(.white.opacity(0.56))
+                    .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.56))
             }
         }
         .frame(width: 290, height: 290)

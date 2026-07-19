@@ -30,14 +30,83 @@ extension Color {
 }
 
 enum PowerCoreTheme {
+    /// Set by `SkinManager.setSkin(_:)`. Every token below reads this, so
+    /// switching it (plus `ContentView`'s `.id(skinManager.current)` full
+    /// re-render trigger) re-themes every screen without touching the
+    /// 80+ existing `PowerCoreTheme.xxx` call sites individually.
+    static var activeSkin: AppSkin = .cosmicMeteor
+
+    /// Brand accent — unchanged across both skins on purpose (the Clean
+    /// Minimal reference image's own palette kept the same orange).
     static let orange = Color(hex: "FF6A00")
-    static let energyBlue = Color(hex: "00B8FF")
-    static let cosmicViolet = Color(hex: "B15CFF")
-    static let magenta = Color(hex: "FF3CF0")
-    static let toxicGreen = Color(hex: "32FF84")
-    static let space = Color(hex: "080F17")
-    static let deepSlate = Color(hex: "141B24")
-    static let alert = Color(hex: "FF453A")
+
+    static var energyBlue: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return Color(hex: "00B8FF")
+        case .cleanMinimal: return Color(hex: "0090D6")  // deepened for legibility on white
+        }
+    }
+
+    static var cosmicViolet: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return Color(hex: "B15CFF")
+        case .cleanMinimal: return Color(hex: "8A3FE0")
+        }
+    }
+
+    static var magenta: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return Color(hex: "FF3CF0")
+        case .cleanMinimal: return Color(hex: "D620C7")
+        }
+    }
+
+    static var toxicGreen: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return Color(hex: "32FF84")
+        case .cleanMinimal: return Color(hex: "18A653")
+        }
+    }
+
+    /// Page background.
+    static var space: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return Color(hex: "080F17")
+        case .cleanMinimal: return Color(hex: "F4F5F7")
+        }
+    }
+
+    /// Card/surface background.
+    static var deepSlate: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return Color(hex: "141B24")
+        case .cleanMinimal: return Color(hex: "E5E7EA")
+        }
+    }
+
+    static var alert: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return Color(hex: "FF453A")
+        case .cleanMinimal: return Color(hex: "D6362D")
+        }
+    }
+
+    /// Primary text/icon color. Replaces raw `.white`/`.black` literals
+    /// that don't otherwise adapt when the skin switches.
+    static var textPrimary: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return .white
+        case .cleanMinimal: return Color(hex: "222529")
+        }
+    }
+
+    /// Secondary/muted text.
+    static var textSecondary: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return .white.opacity(0.6)
+        case .cleanMinimal: return Color(hex: "B7BCC3")
+        }
+    }
 
     static func displayFont(_ size: CGFloat, weight: Font.Weight = .black) -> Font {
         .system(size: size, weight: weight, design: .rounded)
@@ -75,17 +144,30 @@ extension BLEManager.ConnectionState {
 
 struct PowerCoreBackground: View {
     var body: some View {
-        ZStack {
-            Image("CosmicBackground")
-                .resizable()
-                .scaledToFill()
+        switch PowerCoreTheme.activeSkin {
+        case .cosmicMeteor:
+            ZStack {
+                Image("CosmicBackground")
+                    .resizable()
+                    .scaledToFill()
+                    .ignoresSafeArea()
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.06),
+                        PowerCoreTheme.space.opacity(0.48),
+                        Color.black.opacity(0.88)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
                 .ignoresSafeArea()
+            }
+        case .cleanMinimal:
+            // No photoreal asset needed for this skin -- a soft gradient
+            // between the two neutrals from the reference palette reads
+            // as "clean" without fabricating new image assets.
             LinearGradient(
-                colors: [
-                    Color.black.opacity(0.06),
-                    PowerCoreTheme.space.opacity(0.48),
-                    Color.black.opacity(0.88)
-                ],
+                colors: [Color(hex: "FFFFFF"), PowerCoreTheme.space],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -155,7 +237,7 @@ struct EnergyBar: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.08))
+                Capsule().fill(PowerCoreTheme.textPrimary.opacity(0.08))
                 Capsule()
                     .fill(
                         LinearGradient(
@@ -186,7 +268,7 @@ struct MetricTile: View {
                     .foregroundStyle(color)
                 Text(value)
                     .font(PowerCoreTheme.displayFont(24, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(PowerCoreTheme.textPrimary)
                     .minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -251,10 +333,7 @@ struct CoreArtView: View {
                 .frame(width: size * 0.86, height: size * 0.86)
                 .blur(radius: 24)
                 .scaleEffect(pulsing ? 1.12 : 0.94)
-            Image(type.assetName)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
+            artwork
                 .shadow(color: accent.opacity(0.75), radius: pulsing ? 28 : 14)
             Circle()
                 .stroke(accent.opacity(0.35), lineWidth: 1)
@@ -269,6 +348,32 @@ struct CoreArtView: View {
         }
         .accessibilityLabel(type.rawValue)
     }
+
+    /// The Cosmic skin uses the existing dark meteor artwork; Clean
+    /// Minimal has no matching photoreal asset for each Core type (the
+    /// reference images for that direction don't have a collectible-Core
+    /// concept at all), so it falls back to a clean SF Symbol card using
+    /// data the model already has -- upgradeable to real art later
+    /// without any architecture change.
+    @ViewBuilder
+    private var artwork: some View {
+        switch PowerCoreTheme.activeSkin {
+        case .cosmicMeteor:
+            Image(type.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        case .cleanMinimal:
+            RoundedRectangle(cornerRadius: size * 0.18, style: .continuous)
+                .fill(PowerCoreTheme.deepSlate)
+                .frame(width: size, height: size)
+                .overlay(
+                    Image(systemName: type.symbol)
+                        .font(.system(size: size * 0.36, weight: .semibold))
+                        .foregroundStyle(accent)
+                )
+        }
+    }
 }
 
 struct PrototypeBanner: View {
@@ -278,7 +383,7 @@ struct PrototypeBanner: View {
             systemImage: "wrench.and.screwdriver.fill"
         )
         .font(.caption)
-        .foregroundStyle(.white.opacity(0.78))
+        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.78))
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PowerCoreTheme.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))

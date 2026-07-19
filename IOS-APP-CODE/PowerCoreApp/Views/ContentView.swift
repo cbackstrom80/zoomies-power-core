@@ -10,6 +10,7 @@ struct ContentView: View {
     @StateObject private var gameState = GameState()
     @StateObject private var phoneConnectivity = PhoneConnectivitySession()
     @StateObject private var locationManager = LocationManager()
+    @StateObject private var skinManager = SkinManager()
     @AppStorage("powercore.didCompleteOnboarding") private var didCompleteOnboarding = false
     @State private var selectedTab: AppTab = .home
 
@@ -36,6 +37,8 @@ struct ContentView: View {
                 }
             }
         }
+        .id(skinManager.current)
+        .preferredColorScheme(skinManager.current == .cosmicMeteor ? .dark : .light)
         .environmentObject(bleManager)
         .environmentObject(apiClient)
         .environmentObject(accountManager)
@@ -43,6 +46,7 @@ struct ContentView: View {
         .environmentObject(knownDeviceStore)
         .environmentObject(gameState)
         .environmentObject(locationManager)
+        .environmentObject(skinManager)
         .task { bleManager.attemptAutoReconnect() }
         .task { phoneConnectivity.activate(bleManager: bleManager, knownDeviceStore: knownDeviceStore) }
         .onReceive(bleManager.$liveStatus.compactMap { $0 }) { status in

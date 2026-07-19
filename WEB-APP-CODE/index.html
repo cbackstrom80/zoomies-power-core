@@ -1,3 +1,8 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Power Core — Connected Motion Toy</title>
 <style>
   /* ============================================================
@@ -34,13 +39,14 @@
 
   /* ============================================================
      TOKENS
-     Palette is the brand system's own (APP_BRAND_SYSTEM.md), not
-     invented for this page. This is a single-world design: the
-     brand has exactly one documented background world — deep
-     space — with no light variant anywhere in the app or brand
-     board, so the page commits to it rather than fabricating a
-     "light mode" the brand doesn't have. That's a deliberate call,
-     not an oversight.
+     "Cosmic Meteor" (default) is the brand system's own dark
+     palette (APP_BRAND_SYSTEM.md). "Clean Minimal" is the second
+     skin wired into the iOS app (see IOS-APP-CODE/PowerCoreApp/
+     Views/Components/PowerCoreTheme.swift) from the 2026-07-18
+     reference images' own design-system sheet — same accent
+     orange, light/white ground instead of deep space. Toggled at
+     runtime via the button in .site-nav, which flips
+     [data-skin="minimal"] on <html> and persists the choice.
      ============================================================ */
   :root {
     --space: #080f17;
@@ -58,6 +64,10 @@
     --ink-dim: rgb(243 246 251 / 68%);
     --ink-faint: rgb(243 246 251 / 42%);
     --hairline: rgb(243 246 251 / 10%);
+    --header-bg: rgb(8 15 23 / 78%);
+    --chip-bg: rgb(243 246 251 / 6%);
+    --chip-bg-hover: rgb(243 246 251 / 11%);
+    --starfield-opacity: 1;
 
     --font-display: "Orbitron", "Avenir Next Condensed", system-ui, sans-serif;
     --font-body: "Archivo", "Helvetica Neue", system-ui, sans-serif;
@@ -70,9 +80,31 @@
     color-scheme: dark;
   }
 
-  /* This page is intentionally single-theme (see token comment
-     above) — it does not redefine tokens under a light scheme or
-     [data-theme="light"], by design. */
+  /* Clean Minimal — palette lifted directly from the reference
+     image's own swatch (FFFFFF/F4F5F7/E5E7EA/B7BCC3/222529/FF6A00),
+     same accent as Cosmic so the brand mark carries across both. */
+  :root[data-skin="minimal"] {
+    --space: #ffffff;
+    --space-deep: #f4f5f7;
+    --slate: #f4f5f7;
+    --slate-raised: #e5e7ea;
+    --orange-soft: #ffb27a;
+    --blue: #0091d1;
+    --violet: #8a3ff2;
+    --magenta: #e0189f;
+    --green: #1fa35a;
+    --alert: #d6362d;
+    --ink: #222529;
+    --ink-dim: rgb(34 37 41 / 68%);
+    --ink-faint: rgb(34 37 41 / 42%);
+    --hairline: rgb(34 37 41 / 10%);
+    --header-bg: rgb(255 255 255 / 82%);
+    --chip-bg: rgb(34 37 41 / 5%);
+    --chip-bg-hover: rgb(34 37 41 / 9%);
+    --starfield-opacity: 0;
+
+    color-scheme: light;
+  }
 
   * { box-sizing: border-box; }
 
@@ -149,6 +181,11 @@
       radial-gradient(ellipse 60% 45% at 22% 8%, rgb(177 92 255 / 16%), transparent 60%),
       radial-gradient(ellipse 55% 40% at 82% 4%, rgb(0 184 255 / 12%), transparent 60%),
       var(--space-deep);
+    /* Clean Minimal has no space motif -- fade the whole starfield
+       (glows + comet canvas) out rather than re-deriving star/comet
+       colors for a light ground. */
+    opacity: var(--starfield-opacity);
+    transition: opacity 0.4s ease;
   }
 
   main { position: relative; z-index: 1; }
@@ -161,7 +198,7 @@
     top: 0;
     z-index: 10;
     backdrop-filter: blur(16px);
-    background: rgb(8 15 23 / 78%);
+    background: var(--header-bg);
     border-bottom: 1px solid var(--hairline);
   }
 
@@ -214,6 +251,45 @@
 
   @media (max-width: 760px) {
     .site-nav-links { display: none; }
+    .site-nav { gap: 0.6rem; }
+  }
+
+  /* Wordmark + skin toggle + CTA all competing for one row on a phone --
+     shrink each rather than letting the CTA overflow off-screen. */
+  @media (max-width: 480px) {
+    .wordmark { font-size: 0.85rem; gap: 0.4rem; }
+    .shard-mark { width: 18px; height: 18px; }
+    .skin-toggle { padding: 0.5rem 0.65rem; }
+    .skin-toggle-label { display: none; }
+    .site-nav .btn { padding: 0.7rem 1rem; font-size: 0.75rem; }
+  }
+
+  .skin-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+    background: var(--chip-bg);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-pill);
+    padding: 0.55rem 0.95rem;
+    cursor: pointer;
+    transition: color 0.2s ease, background 0.2s ease;
+  }
+
+  .skin-toggle:hover { color: var(--ink); background: var(--chip-bg-hover); }
+
+  .skin-toggle-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--orange);
+    flex: none;
   }
 
   /* ============================================================
@@ -800,6 +876,19 @@
 
   .footer-fine { font-size: 0.75rem; color: var(--ink-faint); }
 </style>
+</head>
+<body>
+
+<script>
+  // Applied synchronously, before first paint, so a returning visitor who
+  // picked Minimal doesn't see a flash of the default Cosmic skin. The
+  // click handler + persistence live in the main script at the bottom.
+  (function () {
+    if (localStorage.getItem("powercore.webSkin") === "minimal") {
+      document.documentElement.dataset.skin = "minimal";
+    }
+  })();
+</script>
 
 <div id="starfield"><canvas id="starfield-canvas"></canvas></div>
 
@@ -818,6 +907,10 @@
         <a href="#app">The App</a>
         <a href="#guardian">Guardian Mode</a>
       </div>
+      <button type="button" class="skin-toggle" id="skinToggle" aria-label="Switch look">
+        <span class="skin-toggle-dot" aria-hidden="true"></span>
+        <span class="skin-toggle-label" id="skinToggleLabel">Cosmic</span>
+      </button>
       <a class="btn btn-primary" href="#get">Get Your Core</a>
     </nav>
   </div>
@@ -1090,6 +1183,34 @@
 
     var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    // Skin toggle -- Cosmic Meteor (default) / Clean Minimal, same
+    // two skins wired into the iOS app. Applied ASAP by the inline
+    // script right after #starfield to avoid a flash of the wrong
+    // skin on load; this block just wires up the button + persists.
+    var SKIN_KEY = "powercore.webSkin";
+    var skinToggle = document.getElementById("skinToggle");
+    var skinToggleLabel = document.getElementById("skinToggleLabel");
+
+    function applySkin(skin) {
+      if (skin === "minimal") {
+        document.documentElement.dataset.skin = "minimal";
+        if (skinToggleLabel) skinToggleLabel.textContent = "Minimal";
+      } else {
+        delete document.documentElement.dataset.skin;
+        if (skinToggleLabel) skinToggleLabel.textContent = "Cosmic";
+      }
+    }
+
+    applySkin(localStorage.getItem(SKIN_KEY));
+
+    if (skinToggle) {
+      skinToggle.addEventListener("click", function () {
+        var next = document.documentElement.dataset.skin === "minimal" ? "cosmic" : "minimal";
+        localStorage.setItem(SKIN_KEY, next);
+        applySkin(next);
+      });
+    }
+
     // Scroll-reveal
     var revealEls = document.querySelectorAll(".reveal");
     if ("IntersectionObserver" in window && !reduceMotion) {
@@ -1211,3 +1332,5 @@
     draw();
   })();
 </script>
+</body>
+</html>

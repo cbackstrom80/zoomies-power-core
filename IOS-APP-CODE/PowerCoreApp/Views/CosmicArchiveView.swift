@@ -38,7 +38,7 @@ struct CosmicArchiveView: View {
             Text("COSMIC ARCHIVE")
                 .font(PowerCoreTheme.displayFont(28))
             Text("Your collection. Your universe.")
-                .foregroundStyle(.white.opacity(0.62))
+                .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.62))
             HStack {
                 StatusPill(title: "\(discoveredCount) / \(CoreProfile.CoreType.allCases.count) collected", systemImage: "cube.fill", color: PowerCoreTheme.orange)
                 Spacer()
@@ -64,7 +64,7 @@ struct CosmicArchiveView: View {
         return Button {
             if unlocked { selectedCore = type }
         } label: {
-            NeonCard(accent: active ? accent : .white.opacity(0.18), padding: 10) {
+            NeonCard(accent: active ? accent : PowerCoreTheme.textPrimary.opacity(0.18), padding: 10) {
                 VStack(spacing: 6) {
                     ZStack {
                         CoreArtView(type: type, size: 135, animated: active)
@@ -73,20 +73,20 @@ struct CosmicArchiveView: View {
                         if !unlocked {
                             Image(systemName: "lock.fill")
                                 .font(.title2)
-                                .foregroundStyle(.white.opacity(0.68))
+                                .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.68))
                         }
                     }
                     Text(unlocked ? type.rawValue.uppercased() : "UNDISCOVERED")
                         .font(.caption.bold())
                         .tracking(0.7)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(PowerCoreTheme.textPrimary)
                         .lineLimit(1)
                     if unlocked {
                         RarityBadge(rarity: type.rarity)
                     } else {
                         Text("FIND IN MISSIONS")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.42))
+                            .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.42))
                     }
                     if active {
                         StatusPill(title: "Active", systemImage: "checkmark", color: accent)
@@ -155,7 +155,7 @@ private struct CoreDetailSheet: View {
         ZStack {
             PowerCoreBackground()
             VStack(spacing: 18) {
-                Capsule().fill(.white.opacity(0.25)).frame(width: 44, height: 5)
+                Capsule().fill(PowerCoreTheme.textPrimary.opacity(0.25)).frame(width: 44, height: 5)
                 CoreArtView(type: type, size: 250)
                 RarityBadge(rarity: type.rarity)
                 Text(type.rawValue.uppercased())
@@ -165,7 +165,7 @@ private struct CoreDetailSheet: View {
                     .foregroundStyle(Color(hex: type.accentHex))
                 Text(type.lore)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.7))
                 Button {
                     game.selectCore(type)
                     dismiss()

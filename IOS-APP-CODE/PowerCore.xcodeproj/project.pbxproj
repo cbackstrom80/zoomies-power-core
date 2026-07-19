@@ -10,8 +10,10 @@
 		000B7E331C66C0A0CB17A19E /* CoreProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1AA01E5D4C84CCFE438B09 /* CoreProfile.swift */; };
 		0051BD9F3B1B7C87AD7F969A /* BLEConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B9A459BFE7181DA1480B890 /* BLEConstants.swift */; };
 		01E1101A71C5AC4BA8F40D97 /* PowerCoreTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D91FBA89D07F0DE45D11F0B /* PowerCoreTheme.swift */; };
+		0FB4948764762B861D61EA4B /* AppSkin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04E6EDD2FD15C9BEAD9884D /* AppSkin.swift */; };
 		12103F2F0ED585273E7EE9BA /* AccountManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AEC5D14355151D259BCFBCC /* AccountManager.swift */; };
 		14C834EFA4D29CD40135AEFC /* AudioConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3433A9587C6F7FD62A21A754 /* AudioConverter.swift */; };
+		233725625BD697E322A77F01 /* AppSkin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04E6EDD2FD15C9BEAD9884D /* AppSkin.swift */; };
 		238034FEF2A4B6A0B8EBE98A /* GuardianSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDB021E7C64E77A64E2D1FB5 /* GuardianSettings.swift */; };
 		24C61D6B6796CA7ACF1A2F20 /* KnownDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DF682A0B0552EEFB8D0D0B7 /* KnownDevice.swift */; };
 		2CCABC61F0A94762C5A0F0DF /* SoundPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1332B22DFF5FD397E24A8F93 /* SoundPack.swift */; };
@@ -113,6 +115,7 @@
 		E84F546C2BAB8588BCAAD590 /* KeychainSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/KeychainSessionStore.swift; sourceTree = "<group>"; };
 		EB43CE93C088CFC35CBB3FC2 /* GameState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/GameState.swift; sourceTree = "<group>"; };
 		EF08083D31DCFA99F9445B81 /* PowerCore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PowerCore.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F04E6EDD2FD15C9BEAD9884D /* AppSkin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AppSkin.swift; path = Services/AppSkin.swift; sourceTree = "<group>"; };
 		FD5A090EA20192D5D6215477 /* PowerCoreWatchApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PowerCoreWatchApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FDB021E7C64E77A64E2D1FB5 /* GuardianSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models/GuardianSettings.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -187,6 +190,7 @@
 				44369AA166C5E05DF5ECFAFB /* Info.plist */,
 				46D977E3E121599E749134D9 /* PhoneConnectivitySession.swift */,
 				CBACF6D581E659764170E322 /* LocationManager.swift */,
+				F04E6EDD2FD15C9BEAD9884D /* AppSkin.swift */,
 			);
 			path = PowerCoreApp;
 			sourceTree = "<group>";
@@ -345,6 +349,7 @@
 				ED291678B6356B16D7E08124 /* KeychainSessionStore.swift in Sources */,
 				8A775BB009C894F9E689DBC0 /* PhoneConnectivitySession.swift in Sources */,
 				450627676EB75F8258024BE3 /* LocationManager.swift in Sources */,
+				0FB4948764762B861D61EA4B /* AppSkin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -365,6 +370,7 @@
 				8595AC20DF23EB05916C4EAC /* SoundPack.swift in Sources */,
 				238034FEF2A4B6A0B8EBE98A /* GuardianSettings.swift in Sources */,
 				41CBBBF239513EF284C872F8 /* PowerCoreTheme.swift in Sources */,
+				233725625BD697E322A77F01 /* AppSkin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

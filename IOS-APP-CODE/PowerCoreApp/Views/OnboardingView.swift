@@ -43,7 +43,7 @@ struct OnboardingView: View {
                     Spacer()
                     Text("\(page + 1) / \(pages.count)")
                         .font(.caption.bold())
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.65))
                 }
                 .padding(.horizontal)
 
@@ -56,7 +56,7 @@ struct OnboardingView: View {
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 255)
                                 .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 26).stroke(.white.opacity(0.16)))
+                                .overlay(RoundedRectangle(cornerRadius: 26).stroke(PowerCoreTheme.textPrimary.opacity(0.16)))
 
                             VStack(spacing: 12) {
                                 Text(item.eyebrow)
@@ -66,11 +66,11 @@ struct OnboardingView: View {
                                 Text(item.title)
                                     .font(PowerCoreTheme.displayFont(30))
                                     .multilineTextAlignment(.center)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(PowerCoreTheme.textPrimary)
                                 Text(item.body)
                                     .font(.body)
                                     .multilineTextAlignment(.center)
-                                    .foregroundStyle(.white.opacity(0.72))
+                                    .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.72))
                                     .padding(.horizontal, 6)
                             }
                             Spacer()

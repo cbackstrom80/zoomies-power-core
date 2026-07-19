@@ -43,7 +43,7 @@ struct GuardianView: View {
             Text("GUARDIAN MODE")
                 .font(PowerCoreTheme.displayFont(28))
             Text("Prototype controls for the parent-facing experience.")
-                .foregroundStyle(.white.opacity(0.62))
+                .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.62))
             StatusPill(title: "Active", systemImage: "shield.fill", color: PowerCoreTheme.toxicGreen)
         }
         .padding(.top, 12)
@@ -61,7 +61,7 @@ struct GuardianView: View {
                         .tracking(1)
                     Text("Crash detection, location, and alerts are visual prototypes until the hardware, phone services, backend, and real-world validation are implemented.")
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.68))
+                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.68))
                 }
             }
         }
@@ -78,13 +78,13 @@ struct GuardianView: View {
                         .font(.headline.bold())
                     Text(crashStatusText)
                         .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.62))
+                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.62))
                 }
                 Spacer()
                 if let date = game.lastCrashDetectedAt {
                     Text(date, style: .time)
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.55))
                 }
             }
         }
@@ -101,7 +101,7 @@ struct GuardianView: View {
                     .font(.headline)
                 Text(locationStatusDetail)
                     .font(.caption)
-                    .foregroundStyle(.white.opacity(0.58))
+                    .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.58))
             }
         }
     }
@@ -132,9 +132,9 @@ struct GuardianView: View {
                         .foregroundStyle(PowerCoreTheme.cosmicViolet)
                 }
                 historyRow("Today, 6:12 PM", "4.2 km")
-                Divider().overlay(.white.opacity(0.08))
+                Divider().overlay(PowerCoreTheme.textPrimary.opacity(0.08))
                 historyRow("Today, 3:48 PM", "7.1 km")
-                Divider().overlay(.white.opacity(0.08))
+                Divider().overlay(PowerCoreTheme.textPrimary.opacity(0.08))
                 historyRow("Yesterday, 7:15 PM", "5.6 km")
             }
         }
@@ -154,7 +154,7 @@ struct GuardianView: View {
                         .font(.headline)
                     Text(game.guardian.safeZoneEnabled ? "Prototype alert enabled" : "Not configured")
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.58))
+                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.58))
                 }
                 Spacer()
                 Toggle("Safe zone", isOn: $game.guardian.safeZoneEnabled)
@@ -169,7 +169,7 @@ struct GuardianView: View {
         HStack {
             Label(date, systemImage: "bicycle")
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.72))
+                .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.72))
             Spacer()
             Text(distance)
                 .font(.subheadline.monospacedDigit().bold())
@@ -190,11 +190,23 @@ struct GuardianView: View {
 
 private struct GuardianSettingsView: View {
     @EnvironmentObject private var game: GameState
+    @EnvironmentObject private var skinManager: SkinManager
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("Look") {
+                    Picker("Skin", selection: Binding(
+                        get: { skinManager.current },
+                        set: { skinManager.setSkin($0) }
+                    )) {
+                        ForEach(AppSkin.allCases, id: \.self) { skin in
+                            Text(skin.displayName).tag(skin)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
                 Section("Guardian Features") {
                     Toggle("Crash alerts", isOn: $game.guardian.crashAlertsEnabled)
                     Toggle("Night visibility", isOn: $game.guardian.nightVisibilityEnabled)
@@ -224,6 +236,6 @@ private struct GuardianSettingsView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(skinManager.current == .cosmicMeteor ? .dark : .light)
     }
 }
