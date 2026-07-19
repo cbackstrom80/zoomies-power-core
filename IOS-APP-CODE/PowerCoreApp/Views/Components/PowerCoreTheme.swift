@@ -72,15 +72,18 @@ enum PowerCoreTheme {
     static var space: Color {
         switch activeSkin {
         case .cosmicMeteor: return Color(hex: "080F17")
-        case .cleanMinimal: return Color(hex: "F4F5F7")
+        case .cleanMinimal: return Color(hex: "F5F5F2")
         }
     }
 
-    /// Card/surface background.
+    /// Card/surface background. Minimal moved to pure white (was a flat
+    /// #E5E7EA gray) — paired with `NeonCard`'s new Minimal-only drop
+    /// shadow, cards now float on the soft page background the way the
+    /// deep-handoff reference screens do, instead of sitting flush.
     static var deepSlate: Color {
         switch activeSkin {
         case .cosmicMeteor: return Color(hex: "141B24")
-        case .cleanMinimal: return Color(hex: "E5E7EA")
+        case .cleanMinimal: return Color(hex: "FFFFFF")
         }
     }
 
@@ -96,20 +99,78 @@ enum PowerCoreTheme {
     static var textPrimary: Color {
         switch activeSkin {
         case .cosmicMeteor: return .white
-        case .cleanMinimal: return Color(hex: "222529")
+        case .cleanMinimal: return Color(hex: "1C2228")
         }
     }
 
-    /// Secondary/muted text.
+    /// Secondary/muted text. Darkened from the original #B7BCC3 -- that
+    /// tested too low-contrast against the white surface at real size.
     static var textSecondary: Color {
         switch activeSkin {
         case .cosmicMeteor: return .white.opacity(0.6)
-        case .cleanMinimal: return Color(hex: "B7BCC3")
+        case .cleanMinimal: return Color(hex: "707780")
         }
     }
 
+    /// Lightest text tier -- captions, placeholder-style hints. New in the
+    /// deep-handoff token set; Cosmic gets a dimmer white to match the
+    /// existing textSecondary/textPrimary spacing.
+    static var textTertiary: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return .white.opacity(0.38)
+        case .cleanMinimal: return Color(hex: "9AA1A8")
+        }
+    }
+
+    /// Hairline card/divider stroke. New in the deep-handoff token set --
+    /// used where Minimal needs a visible edge on a white-on-white-ish
+    /// surface that Cosmic's contrast-on-dark doesn't need.
+    static var border: Color {
+        switch activeSkin {
+        case .cosmicMeteor: return .white.opacity(0.08)
+        case .cleanMinimal: return Color(hex: "E6E7EA")
+        }
+    }
+
+    // MARK: - Glow states (deep-handoff tokens/glow-states.json)
+    //
+    // Same 7 colors regardless of skin -- these track real LED/device
+    // behavior, not UI chrome, so they don't need a light/dark branch.
+    // Used by `BLEManager.ConnectionState.statusColor` below, plus
+    // RideModeView's active-riding indicator and GuardianView's crash card.
+
+    /// Device idle but available.
+    static let glowIdle = Color(hex: "D9DDE2")
+    /// Device paired and healthy.
+    static let glowConnected = Color(hex: "31E28B")
+    /// Motion active / live ride mode.
+    static let glowRide = Color(hex: "FF8A2A")
+    /// Guardian protection armed.
+    static let glowGuardian = Color(hex: "00B7FF")
+    /// Low battery or caution.
+    static let glowWarning = Color(hex: "FFB000")
+    /// Crash or urgent event.
+    static let glowAlert = Color(hex: "FF5A36")
+    /// Firmware update / sync in progress.
+    static let glowUpdating = Color(hex: "9B5CFF")
+
+    /// `tokens/motion.json`'s `glowPulse` keyframe (scale .96<->1.05,
+    /// opacity .72<->1.0 over 1800ms) as a reusable Animation, for
+    /// anything that should breathe gently to signal "live" -- e.g. a
+    /// connection status dot -- rather than each view picking its own
+    /// pulse timing.
+    static let glowPulseAnimation = Animation
+        .timingCurve(0.22, 1, 0.36, 1, duration: 1.8)
+        .repeatForever(autoreverses: true)
+
+    /// Cosmic keeps the friendly SF Rounded look; Minimal's brand notes
+    /// explicitly steer away from "decorative or playful novelty fonts,"
+    /// so it uses the plain SF Pro (`.default`) design instead.
     static func displayFont(_ size: CGFloat, weight: Font.Weight = .black) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        switch activeSkin {
+        case .cosmicMeteor: return .system(size: size, weight: weight, design: .rounded)
+        case .cleanMinimal: return .system(size: size, weight: weight, design: .default)
+        }
     }
 }
 
@@ -132,12 +193,12 @@ extension BLEManager.ConnectionState {
 
     var statusColor: Color {
         switch self {
-        case .unknown: return PowerCoreTheme.energyBlue
-        case .bluetoothOff: return PowerCoreTheme.alert
-        case .scanning, .connecting, .discoveringServices: return PowerCoreTheme.energyBlue
-        case .awaitingPairingConfirmation: return PowerCoreTheme.cosmicViolet
-        case .connected: return PowerCoreTheme.toxicGreen
-        case .disconnected: return PowerCoreTheme.orange
+        case .unknown: return PowerCoreTheme.glowIdle
+        case .bluetoothOff: return PowerCoreTheme.glowWarning
+        case .scanning, .connecting, .discoveringServices: return PowerCoreTheme.glowUpdating
+        case .awaitingPairingConfirmation: return PowerCoreTheme.glowGuardian
+        case .connected: return PowerCoreTheme.glowConnected
+        case .disconnected: return PowerCoreTheme.glowIdle
         }
     }
 }
@@ -163,11 +224,11 @@ struct PowerCoreBackground: View {
                 .ignoresSafeArea()
             }
         case .cleanMinimal:
-            // No photoreal asset needed for this skin -- a soft gradient
-            // between the two neutrals from the reference palette reads
-            // as "clean" without fabricating new image assets.
+            // Soft gradient between the deep-handoff token set's two
+            // lightest neutrals (surfaceSoft -> background) -- distinct
+            // from the pure-white card surfaces, for a touch of depth.
             LinearGradient(
-                colors: [Color(hex: "FFFFFF"), PowerCoreTheme.space],
+                colors: [Color(hex: "FAFAF8"), PowerCoreTheme.space],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -191,6 +252,14 @@ struct NeonCard<Content: View>: View {
         self.content = content()
     }
 
+    /// `tokens/shadows.json`'s `card` value (`0 10px 30px rgba(20,24,28,.08)`)
+    /// -- Minimal only. Cosmic's cards read fine via the border-glow alone
+    /// against a near-black page; on Minimal's white-on-#F5F5F2 that same
+    /// treatment looked flat without a shadow to lift the card off the page.
+    private var minimalShadow: (color: Color, radius: CGFloat, y: CGFloat) {
+        (Color(hex: "14181C").opacity(0.08), 15, 10)
+    }
+
     var body: some View {
         content
             .padding(padding)
@@ -210,6 +279,11 @@ struct NeonCard<Content: View>: View {
                         lineWidth: 1
                     )
             )
+            .shadow(
+                color: PowerCoreTheme.activeSkin == .cleanMinimal ? minimalShadow.color : .clear,
+                radius: minimalShadow.radius,
+                y: minimalShadow.y
+            )
     }
 }
 
@@ -217,6 +291,11 @@ struct StatusPill: View {
     let title: String
     let systemImage: String
     let color: Color
+    /// Breathes gently via `PowerCoreTheme.glowPulseAnimation` while true --
+    /// opt-in per call site for pills that represent a genuinely live state
+    /// (e.g. an active BLE connection), not decorative on every pill.
+    var pulse: Bool = false
+    @State private var isPulsing = false
 
     var body: some View {
         Label(title.uppercased(), systemImage: systemImage)
@@ -227,6 +306,14 @@ struct StatusPill: View {
             .padding(.vertical, 7)
             .background(color.opacity(0.12), in: Capsule())
             .overlay(Capsule().stroke(color.opacity(0.35)))
+            .scaleEffect(isPulsing ? 1.04 : 1)
+            .onAppear { updatePulsing() }
+            .onChange(of: pulse) { _, _ in updatePulsing() }
+    }
+
+    private func updatePulsing() {
+        guard pulse else { isPulsing = false; return }
+        withAnimation(PowerCoreTheme.glowPulseAnimation) { isPulsing = true }
     }
 }
 
@@ -310,11 +397,19 @@ struct RarityBadge: View {
         }
     }
 
+    /// Hidden under Minimal -- common/rare/epic/legendary is an RPG-collectible
+    /// trope the deep-handoff brand notes explicitly steer away from
+    /// ("friendly but not childish"). Call sites don't need to know this;
+    /// they just always place a RarityBadge and it disappears on its own.
     var body: some View {
-        Label(rarity.rawValue, systemImage: rarity == .legendary ? "star.fill" : "circle.fill")
-            .font(.system(size: 9, weight: .bold, design: .rounded))
-            .tracking(0.8)
-            .foregroundStyle(color)
+        if PowerCoreTheme.activeSkin == .cleanMinimal {
+            EmptyView()
+        } else {
+            Label(rarity.rawValue, systemImage: rarity == .legendary ? "star.fill" : "circle.fill")
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(0.8)
+                .foregroundStyle(color)
+        }
     }
 }
 
@@ -349,12 +444,14 @@ struct CoreArtView: View {
         .accessibilityLabel(type.rawValue)
     }
 
-    /// The Cosmic skin uses the existing dark meteor artwork; Clean
-    /// Minimal has no matching photoreal asset for each Core type (the
-    /// reference images for that direction don't have a collectible-Core
-    /// concept at all), so it falls back to a clean SF Symbol card using
-    /// data the model already has -- upgradeable to real art later
-    /// without any architecture change.
+    /// The Cosmic skin uses the existing dark meteor artwork, one distinct
+    /// render per Core type. Clean Minimal uses the real deep-handoff
+    /// product photo (`LightDeviceFloating`) for every Core type -- only
+    /// one photoreal render exists at usable resolution, and faking 8
+    /// distinct color tints on a photographic shot would look worse than
+    /// owning that it's one consistent device. Core identity under
+    /// Minimal is carried by the surrounding chrome (accent ring, label,
+    /// tagline) rather than the photo itself.
     @ViewBuilder
     private var artwork: some View {
         switch PowerCoreTheme.activeSkin {
@@ -368,9 +465,15 @@ struct CoreArtView: View {
                 .fill(PowerCoreTheme.deepSlate)
                 .frame(width: size, height: size)
                 .overlay(
-                    Image(systemName: type.symbol)
-                        .font(.system(size: size * 0.36, weight: .semibold))
-                        .foregroundStyle(accent)
+                    Image("LightDeviceFloating")
+                        .resizable()
+                        .scaledToFit()
+                        .padding(size * 0.1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: size * 0.18, style: .continuous)
+                        .stroke(accent.opacity(0.4), lineWidth: 1.5)
                 )
         }
     }

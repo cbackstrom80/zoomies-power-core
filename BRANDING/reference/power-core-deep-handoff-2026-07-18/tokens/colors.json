@@ -1,0 +1,48 @@
+{
+  "neutrals": {
+    "background": "#F5F5F2",
+    "surface": "#FFFFFF",
+    "surfaceSoft": "#FAFAF8",
+    "border": "#E6E7EA",
+    "textPrimary": "#1C2228",
+    "textSecondary": "#707780",
+    "textTertiary": "#9AA1A8",
+    "trim": "#B8BDC4",
+    "mountBlack": "#111417"
+  },
+  "glowStates": {
+    "default": "#FF8A2A",
+    "connected": "#31E28B",
+    "inactive": "#D9DDE2",
+    "warning": "#FFB000",
+    "alert": "#FF5A36",
+    "guardian": "#00B7FF",
+    "updating": "#9B5CFF"
+  },
+  "productVariants": {
+    "ionWhite": {
+      "shell": "#F4F5F2",
+      "glow": "#FFB067"
+    },
+    "bubblegumPop": {
+      "shell": "#F6D7E1",
+      "glow": "#FF7FB5"
+    },
+    "rocketBlue": {
+      "shell": "#6C99D5",
+      "glow": "#72B5FF"
+    },
+    "sunburst": {
+      "shell": "#F2C84B",
+      "glow": "#FFD76A"
+    },
+    "grapeFizz": {
+      "shell": "#B49AD9",
+      "glow": "#D7A6FF"
+    },
+    "mintBurst": {
+      "shell": "#BFE4DB",
+      "glow": "#8EF2D0"
+    }
+  }
+}

@@ -6,8 +6,13 @@
 #include <Arduino.h>
 #include <bluefruit.h>
 #include <math.h>
+#include <string.h>
+#include <Adafruit_LittleFS.h>
+#include <InternalFileSystem.h>
 #include "LSM6DS3.h"
 #include "Wire.h"
+
+using namespace Adafruit_LittleFS_Namespace;
 
 // Single source of truth for the BLE wire contract, shared with the app
 // side (mirrored in IOS-APP-CODE/PowerCoreApp/Bluetooth/BLEConstants.swift)
@@ -89,6 +94,30 @@
 // IMU is read at 50Hz (every 20ms). Audio runs at 16kHz independently.
 #define IMU_PERIOD_US       20000UL
 
+// Watchdog: if loop() ever hangs (bad input, stuck peripheral wait, etc.)
+// the chip self-resets instead of staying dark until someone finds a
+// reset button. 8s is generous relative to every real cadence in loop()
+// (62us audio / 20ms IMU / 250ms-1s status) -- it only fires on a genuine
+// hang, never on normal jitter.
+#define WATCHDOG_TIMEOUT_MS 8000UL
+
+// Custom audio clip storage (see "AUDIO TRANSFER" section below). Right-
+// sized to what's actually verified available on this board's internal
+// flash filesystem (see audio_storage_selftest()) -- NOT the full 3-slot/
+// 6-second spec, which needs the external QSPI flash chip. That chip has
+// no driver in this Arduino core; writing one is real low-level SPI NOR
+// flash work that needs hardware-in-loop bring-up, out of scope here.
+// See DEVICE-FIRMWARE/README.md.
+#define CUSTOM_CLIP_MAX_BYTES  32000UL   // 2.0s @ 16kHz/16-bit mono
+#define CUSTOM_CLIP_PATH       "/custom_clip.pcm"
+#define SELFTEST_PATH          "/selftest.pcm"
+
+// Persisted settings (active voice, entitlements, custom clip metadata) --
+// versioned so a future field addition can detect and discard an
+// old-layout file instead of misreading it.
+#define SETTINGS_PATH    "/settings.bin"
+#define SETTINGS_VERSION 1
+
 
 // =============================================================================
 // GLOBAL STATE
@@ -145,6 +174,34 @@ BLECharacteristic ble_live_status        = BLECharacteristic(POWERCORE_LIVE_STAT
 BLECharacteristic ble_active_sound       = BLECharacteristic(POWERCORE_ACTIVE_SOUND_UUID);
 BLECharacteristic ble_active_voice       = BLECharacteristic(POWERCORE_ACTIVE_VOICE_UUID);
 BLECharacteristic ble_voice_entitlements = BLECharacteristic(POWERCORE_VOICE_ENTITLEMENTS_UUID);
+BLECharacteristic ble_audio_chunk        = BLECharacteristic(POWERCORE_AUDIO_CHUNK_UUID);
+BLECharacteristic ble_transfer_control   = BLECharacteristic(POWERCORE_TRANSFER_CONTROL_UUID);
+
+// Audio transfer -- app -> device custom clip upload. Protocol mirrors
+// IOS-APP-CODE/PowerCoreApp/Bluetooth/BLEManager.swift's uploadAudio()/
+// sendNextChunk() exactly (transcribed from that file, not the slightly
+// stale doc comment in BLEConstants.swift -- see the fix alongside this
+// change). Chunks arrive strictly in order (the app waits for each
+// write's response before sending the next), so no sequencing/reassembly
+// beyond appending in arrival order is needed.
+bool     g_transfer_active       = false;
+uint8_t  g_transfer_slot         = 0;
+uint32_t g_transfer_total_bytes  = 0;
+uint32_t g_transfer_received     = 0;
+File     g_transfer_file(InternalFS);
+
+// Result of audio_storage_selftest(), checked once at boot -- beginUpload
+// refuses new transfers if this is false rather than accepting an upload
+// likely to fail or corrupt partway through.
+bool     g_storage_ok = false;
+
+// The currently-stored custom clip, if any (0 = none). Loaded into RAM at
+// boot (or right after a successful transfer) so playback in audio_tick()
+// is plain array indexing, same as the baked-in AUDIO_BUMP -- LittleFS
+// reads are not fast enough for sample-by-sample access at 16kHz.
+uint8_t  g_custom_clip_slot   = 0;
+uint32_t g_custom_clip_bytes  = 0;
+static int16_t g_custom_clip_buffer[CUSTOM_CLIP_MAX_BYTES / 2];
 
 // Written on the BLE stack's task via ble_active_sound_write_callback(),
 // read every audio_tick() on the loop() task — different FreeRTOS tasks,
@@ -378,11 +435,21 @@ static int16_t synth_tick(const VoicePreset* v) {
 }
 
 static void audio_tick() {
-  // Bump sound takes priority — play it if active
+  // Bump sound takes priority — play it if active. If the active sound
+  // slot is a custom slot (0x02-0x04) and that slot has an uploaded clip
+  // (see AUDIO TRANSFER below), play that instead of the baked-in
+  // AUDIO_BUMP -- the one PCM-triggered event in this system, so it's
+  // the natural fit for a short (<=2s) user-uploaded clip.
   if (bump_pos >= 0.0f) {
+    const int16_t* samples = AUDIO_BUMP;
+    uint32_t len = AUDIO_BUMP_LEN;
+    if (g_active_sound_slot >= 0x02 && g_active_sound_slot == g_custom_clip_slot && g_custom_clip_bytes > 0) {
+      samples = g_custom_clip_buffer;
+      len = g_custom_clip_bytes / 2;
+    }
     uint32_t idx = (uint32_t)bump_pos;
-    if (idx < AUDIO_BUMP_LEN) {
-      output_sample(AUDIO_BUMP[idx]);
+    if (idx < len) {
+      output_sample(samples[idx]);
       bump_pos += bump_pitch;
       return;
     } else {
@@ -493,12 +560,140 @@ static void imu_update() {
 
 
 // =============================================================================
+// PERSISTENT STORAGE — settings + custom audio clip, internal flash
+// (Adafruit_LittleFS / InternalFS). Everything here is RAM-only until
+// persist_settings() or a successful transfer writes it out, and is
+// loaded back by load_settings() once at boot.
+// =============================================================================
+
+#pragma pack(push, 1)
+typedef struct {
+  uint8_t  version;
+  uint8_t  active_voice;
+  uint64_t unlocked_voices_bitmap;
+  uint8_t  custom_clip_slot;    // 0 = none stored
+  uint32_t custom_clip_bytes;   // 0 = none stored
+} persisted_settings_v1_t;
+#pragma pack(pop)
+
+static void persist_settings() {
+  persisted_settings_v1_t s;
+  s.version                = SETTINGS_VERSION;
+  s.active_voice           = g_active_voice;
+  s.unlocked_voices_bitmap = g_unlocked_voices_bitmap;
+  s.custom_clip_slot       = g_custom_clip_slot;
+  s.custom_clip_bytes      = g_custom_clip_bytes;
+
+  // InternalFS only exposes one open file at a time (see
+  // Adafruit_LittleFS::open()'s doc comment) -- this File is local and
+  // closed before returning, so it never conflicts with g_transfer_file,
+  // which is only ever open mid-transfer (BLE stack task, serialized
+  // with this by the same single-threaded loop()/callback model).
+  File f(InternalFS);
+  if (!f.open(SETTINGS_PATH, FILE_O_WRITE)) {
+    Serial.println("[fs] persist_settings: open failed");
+    return;
+  }
+  f.write((uint8_t*)&s, sizeof(s));
+  f.close();
+}
+
+static void load_settings() {
+  File f(InternalFS);
+  if (!f.open(SETTINGS_PATH, FILE_O_READ)) return;  // no file yet -- keep compiled-in defaults
+
+  persisted_settings_v1_t s;
+  uint32_t n = f.read((uint8_t*)&s, sizeof(s));
+  f.close();
+  if (n != sizeof(s) || s.version != SETTINGS_VERSION) {
+    Serial.println("[fs] load_settings: missing/old-version file, keeping defaults");
+    return;
+  }
+
+  if (s.active_voice < VOICE_COUNT) g_active_voice = s.active_voice;
+  // Defense in depth against a corrupt/malicious bitmap on disk, same as
+  // ble_voice_entitlements_write_callback() already does for the BLE path.
+  g_unlocked_voices_bitmap = s.unlocked_voices_bitmap | VOICE_DEFAULT_UNLOCKED_BITMAP;
+
+  if (s.custom_clip_slot >= 0x02 && s.custom_clip_slot <= 0x04 &&
+      s.custom_clip_bytes > 0 && s.custom_clip_bytes <= CUSTOM_CLIP_MAX_BYTES) {
+    File clip(InternalFS);
+    if (clip.open(CUSTOM_CLIP_PATH, FILE_O_READ)) {
+      uint32_t got = clip.read((uint8_t*)g_custom_clip_buffer, s.custom_clip_bytes);
+      clip.close();
+      if (got == s.custom_clip_bytes) {
+        g_custom_clip_slot  = s.custom_clip_slot;
+        g_custom_clip_bytes = s.custom_clip_bytes;
+      } else {
+        Serial.println("[fs] load_settings: custom clip file size mismatch, discarding");
+      }
+    }
+  }
+
+  Serial.print("[fs] load_settings: voice="); Serial.print(g_active_voice);
+  Serial.print(" customClipBytes="); Serial.println(g_custom_clip_bytes);
+}
+
+// One-time boot check: can this board's internal flash filesystem
+// actually hold and correctly round-trip a full-size (CUSTOM_CLIP_MAX_BYTES)
+// clip? The real capacity of InternalFS's reserved region for this board/
+// bootloader combination wasn't confirmed ahead of time, so this is
+// checked empirically instead of assumed -- beginUpload() refuses new
+// transfers if this comes back false. Writes in small chunks (matching
+// the real BLE chunk size) rather than one big buffer, both to avoid a
+// large stack allocation and to exercise the same write pattern a real
+// transfer uses.
+static bool audio_storage_selftest() {
+  uint8_t chunk[256];
+  for (uint16_t i = 0; i < sizeof(chunk); i++) chunk[i] = (uint8_t)(i ^ 0xA5);
+
+  InternalFS.remove(SELFTEST_PATH);
+  File wf(InternalFS);
+  if (!wf.open(SELFTEST_PATH, FILE_O_WRITE)) {
+    Serial.println("[fs] selftest: couldn't open for write");
+    return false;
+  }
+  uint32_t written = 0;
+  while (written < CUSTOM_CLIP_MAX_BYTES) {
+    uint32_t n = wf.write(chunk, sizeof(chunk));
+    written += n;
+    if (n != sizeof(chunk)) break;  // out of space
+  }
+  wf.close();
+
+  bool ok = (written == CUSTOM_CLIP_MAX_BYTES);
+  if (ok) {
+    File rf(InternalFS);
+    ok = rf.open(SELFTEST_PATH, FILE_O_READ);
+    uint32_t checked = 0;
+    while (ok && checked < CUSTOM_CLIP_MAX_BYTES) {
+      uint8_t readback[256];
+      uint32_t n = rf.read(readback, sizeof(readback));
+      ok = (n == sizeof(readback)) && (memcmp(readback, chunk, sizeof(readback)) == 0);
+      checked += n;
+    }
+    if (rf) rf.close();
+  }
+  InternalFS.remove(SELFTEST_PATH);
+
+  Serial.print("[fs] selftest: wrote/verified ");
+  Serial.print(written);
+  Serial.print(" of ");
+  Serial.print(CUSTOM_CLIP_MAX_BYTES);
+  Serial.println(ok ? " bytes OK" : " bytes -- FAILED, custom clip uploads will be refused");
+  return ok;
+}
+
+
+// =============================================================================
 // BLUETOOTH LE — Power Core custom GATT service
 //
 // Minimum service per PLANNING/IMPLEMENTATION_PLAN.md Phase 2: advertise,
 // Device Info (read), Live Status (notify), Active Sound Slot (read/write).
-// Audio transfer, encounter events, and real battery/speed sensing are
-// out of scope here — see the header comment above and the phase plan.
+// Encounter events and real battery/speed sensing are still out of scope
+// here — see the header comment above and the phase plan. Audio transfer
+// (below) is now implemented, right-sized to internal-flash capacity; see
+// CUSTOM_CLIP_MAX_BYTES's comment for what's deliberately not attempted yet.
 //
 // Turning BLE on at all lets the SoftDevice's higher-priority FreeRTOS
 // task preempt loop()'s low-priority task — there's no in-sketch fix for
@@ -557,6 +752,7 @@ static void ble_active_voice_write_callback(uint16_t conn_hdl, BLECharacteristic
   voice_noise_state = voice_held_sample = 0.0f;
   voice_hold_counter = 0;
   voice_hold_len = 1;
+  persist_settings();  // survive a power cycle instead of resetting to voice 0
 }
 
 static void ble_voice_entitlements_write_callback(uint16_t conn_hdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
@@ -569,6 +765,123 @@ static void ble_voice_entitlements_write_callback(uint16_t conn_hdl, BLECharacte
   // sends -- defense in depth against a malformed/partial sync leaving
   // the toy with nothing playable.
   g_unlocked_voices_bitmap = bitmap | VOICE_DEFAULT_UNLOCKED_BITMAP;
+  persist_settings();  // survive a power cycle instead of reverting to defaults
+}
+
+// =============================================================================
+// AUDIO TRANSFER — app -> device custom clip upload. Protocol mirrors
+// BLEManager.swift's uploadAudio()/sendNextChunk()/cancelUpload() exactly:
+//   transfer_control write  [0x01=beginUpload][slotID][totalSamples LE u32]
+//   audio_chunk write(s)    raw PCM bytes, strictly in order
+//   transfer_control write  [0x02=endUpload]           (or [0x03]=cancel)
+//   transfer_control notify [0x11=complete][slotID][crc32 LE=0, unused today]
+//                        or [0x12=error][code]
+// See BLEConstants.swift's TransferCommand enum for the opcode values --
+// note its doc comment claims beginUpload also carries a pitchClass byte;
+// the actual Swift implementation (uploadAudio()) does not send one, and
+// this firmware matches the real 6-byte payload it sends, not the comment.
+// =============================================================================
+
+static void transfer_send_error(uint8_t code) {
+  uint8_t payload[2] = { 0x12, code };
+  ble_transfer_control.notify(payload, sizeof(payload));
+}
+
+static void transfer_send_complete(uint8_t slot) {
+  // crc32 left as 0 -- BLEManager.swift's handleTransferNotification()
+  // only reads data.first for .complete today, so this is wired for a
+  // future integrity check rather than load-bearing right now.
+  uint8_t payload[6] = { 0x11, slot, 0, 0, 0, 0 };
+  ble_transfer_control.notify(payload, sizeof(payload));
+}
+
+static void transfer_abort(bool remove_partial_file) {
+  if (g_transfer_file) g_transfer_file.close();
+  if (remove_partial_file) InternalFS.remove(CUSTOM_CLIP_PATH);
+  g_transfer_active = false;
+}
+
+static void ble_transfer_control_write_callback(uint16_t conn_hdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
+  (void)conn_hdl;
+  (void)chr;
+  if (len < 1) return;
+  uint8_t opcode = data[0];
+
+  if (opcode == 0x01) {  // beginUpload: [opcode][slotID][totalSamples LE u32]
+    if (len != 6) { transfer_send_error(1); return; }
+    if (!g_storage_ok) { transfer_send_error(7); return; }  // selftest failed at boot
+
+    uint8_t slot = data[1];
+    // custom1/custom2/custom3 only -- bump(0x00)/speedLoop(0x01) are the
+    // baked-in PCM samples (audio_samples.h), not user-writable.
+    if (slot < 0x02 || slot > 0x04) { transfer_send_error(2); return; }
+
+    uint32_t totalSamples = (uint32_t)data[2] | ((uint32_t)data[3] << 8) |
+                             ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
+    uint32_t totalBytes = totalSamples * 2UL;  // Int16 PCM = 2 bytes/sample
+    if (totalBytes == 0 || totalBytes > CUSTOM_CLIP_MAX_BYTES) { transfer_send_error(3); return; }
+
+    if (g_transfer_active) transfer_abort(true);  // a stale begin with no end/cancel -- start clean
+
+    InternalFS.remove(CUSTOM_CLIP_PATH);
+    if (!g_transfer_file.open(CUSTOM_CLIP_PATH, FILE_O_WRITE)) { transfer_send_error(4); return; }
+
+    g_transfer_active      = true;
+    g_transfer_slot        = slot;
+    g_transfer_total_bytes = totalBytes;
+    g_transfer_received    = 0;
+
+  } else if (opcode == 0x02) {  // endUpload
+    if (!g_transfer_active) return;
+    g_transfer_file.close();
+
+    if (g_transfer_received != g_transfer_total_bytes) {
+      transfer_send_error(5);
+      InternalFS.remove(CUSTOM_CLIP_PATH);
+      g_transfer_active = false;
+      return;
+    }
+
+    g_custom_clip_slot  = g_transfer_slot;
+    g_custom_clip_bytes = g_transfer_total_bytes;
+    // Load straight back into the RAM playback buffer rather than waiting
+    // for a reboot -- the file was just written, so this read is small
+    // and makes the clip audible immediately.
+    File clip(InternalFS);
+    if (clip.open(CUSTOM_CLIP_PATH, FILE_O_READ)) {
+      uint32_t got = clip.read((uint8_t*)g_custom_clip_buffer, g_custom_clip_bytes);
+      clip.close();
+      if (got != g_custom_clip_bytes) {
+        transfer_send_error(6);
+        g_custom_clip_bytes = 0;
+        g_transfer_active = false;
+        return;
+      }
+    }
+    persist_settings();
+    transfer_send_complete(g_transfer_slot);
+    g_transfer_active = false;
+
+  } else if (opcode == 0x03) {  // cancelUpload
+    if (g_transfer_active) transfer_abort(true);
+  }
+}
+
+static void ble_audio_chunk_write_callback(uint16_t conn_hdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
+  (void)conn_hdl;
+  (void)chr;
+  if (!g_transfer_active || len == 0) return;
+
+  if (g_transfer_received + len > g_transfer_total_bytes) {
+    // Sender is writing past what beginUpload declared -- reject rather
+    // than overrunning the cap.
+    transfer_send_error(6);
+    transfer_abort(true);
+    return;
+  }
+
+  g_transfer_file.write(data, len);
+  g_transfer_received += len;
 }
 
 static void ble_connect_callback(uint16_t conn_hdl) {
@@ -680,6 +993,28 @@ static void ble_setup() {
   Serial.print("[ble] voice_entitlements.begin() err_t = ");
   Serial.println(veErr);
 
+  // Variable-length, not fixed -- chunk payloads vary up to the app's
+  // negotiated size (180 bytes by default, see BLEConstants.swift's
+  // defaultChunkSize), and transfer_control carries anywhere from a
+  // 1-byte opcode (cancelUpload) up to the 6-byte beginUpload/complete
+  // payloads. 244 covers the largest ATT MTU this project has seen in
+  // practice with headroom.
+  ble_audio_chunk.setProperties(CHR_PROPS_WRITE);
+  ble_audio_chunk.setPermission(SECMODE_OPEN, SECMODE_OPEN);
+  ble_audio_chunk.setMaxLen(244);
+  ble_audio_chunk.setWriteCallback(ble_audio_chunk_write_callback);
+  err_t acErr = ble_audio_chunk.begin();
+  Serial.print("[ble] audio_chunk.begin() err_t = ");
+  Serial.println(acErr);
+
+  ble_transfer_control.setProperties(CHR_PROPS_WRITE | CHR_PROPS_NOTIFY);
+  ble_transfer_control.setPermission(SECMODE_OPEN, SECMODE_OPEN);
+  ble_transfer_control.setMaxLen(6);
+  ble_transfer_control.setWriteCallback(ble_transfer_control_write_callback);
+  err_t tcErr = ble_transfer_control.begin();
+  Serial.print("[ble] transfer_control.begin() err_t = ");
+  Serial.println(tcErr);
+
   // The primary advertising packet is capped at 31 bytes (legacy BLE). A
   // 128-bit service UUID alone is 18 bytes on the wire (16-byte UUID +
   // 2-byte AD header) -- adding the device name on top of that, as every
@@ -698,6 +1033,30 @@ static void ble_setup() {
   Serial.println(advOk ? "true" : "false");
   Serial.print("[ble] isRunning() = ");
   Serial.println(Bluefruit.Advertising.isRunning() ? "true" : "false");
+}
+
+
+// =============================================================================
+// WATCHDOG — raw NRF_WDT registers rather than the nrfx_wdt driver, since
+// whether that driver is actually compiled into this particular build
+// wasn't confirmed (it's conditionally compiled based on config this
+// project doesn't set) and an undefined-reference link error is a worse
+// failure mode to discover than just talking to the (always-present)
+// peripheral registers directly. WDT is independent of the SoftDevice --
+// safe to run alongside BLE. Once started it cannot be stopped or
+// reconfigured (Nordic silicon behavior, not a firmware limitation) --
+// only feed it going forward.
+// =============================================================================
+static void watchdog_start() {
+  NRF_WDT->CONFIG   = (WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos) |
+                      (WDT_CONFIG_HALT_Pause << WDT_CONFIG_HALT_Pos);
+  NRF_WDT->CRV      = (WATCHDOG_TIMEOUT_MS * 32768UL) / 1000UL;  // LFCLK ticks
+  NRF_WDT->RREN    |= WDT_RREN_RR0_Msk;
+  NRF_WDT->TASKS_START = 1;
+}
+
+static inline void watchdog_feed() {
+  NRF_WDT->RR[0] = WDT_RR_RR_Reload;
 }
 
 
@@ -741,10 +1100,33 @@ void setup() {
   playTone(784, 120);
   analogWrite(SPEAKER_PIN, 128);
 
+  InternalFS.begin();
+  g_storage_ok = audio_storage_selftest();
+  load_settings();  // must run before ble_setup() so the initial GATT
+                     // values it writes (active_voice, etc.) reflect what
+                     // was actually persisted, not the compiled-in default
+
   ble_setup();
+
+  // Started last -- only once IMU bring-up, storage, and BLE have all
+  // completed does a hang become something worth auto-recovering from
+  // rather than a real init failure to see logged over Serial.
+  watchdog_start();
+
   Serial.println("[boot] setup() complete");
 }
 
+
+// True while audio_tick() actually has a sample to produce -- a bump or
+// tick/voice playing. When this is false, audio_tick() does nothing but
+// re-write the same PWM silence value, which the peripheral already holds
+// without being refreshed -- both loop()'s busy-poll and the redundant
+// analogWrite are pure waste in that state. See loop()'s comment below.
+static inline bool audio_needs_tick() {
+  if (bump_pos >= 0.0f) return true;
+  if (g_active_voice == 0) return tick_pos >= 0.0f;
+  return in_motion;
+}
 
 // =============================================================================
 // MAIN LOOP
@@ -753,17 +1135,33 @@ void setup() {
 //   • Audio tick    every 62µs   (16kHz) — tight timing, no I2C here
 //   • IMU update    every 20ms   (50Hz)  — reads I2C, updates state
 //   • BLE status    every 250ms/1s — Live Status notify, gated on connection
+//
+// This only busy-polls the 62us audio deadline while audio_needs_tick()
+// is true. The rest of the time -- which for a toy that's powered on but
+// parked is nearly all of it -- it drops into waitForEvent(), the
+// standard Adafruit nRF52 low-power idle primitive (WFE, or the
+// SoftDevice's sd_app_evt_wait() when the SoftDevice is enabled). Waking
+// from that has enough jitter to be audible at a 16kHz sample rate, so
+// this must never run while a sample could be due; it's safe here
+// because the IMU (20ms) and BLE status (250ms-1s) cadences are far
+// coarser than any realistic wake latency.
 // =============================================================================
 void loop() {
   static uint32_t next_audio_us  = 0;
   static uint32_t next_imu_us    = 0;
   static uint32_t next_status_ms = 0;
 
+  watchdog_feed();
+
   uint32_t now = micros();
 
-  if ((int32_t)(now - next_audio_us) >= 0) {
-    next_audio_us += SAMPLE_PERIOD_US;
-    audio_tick();
+  if (audio_needs_tick()) {
+    if ((int32_t)(now - next_audio_us) >= 0) {
+      next_audio_us += SAMPLE_PERIOD_US;
+      audio_tick();
+    }
+  } else {
+    next_audio_us = now;  // don't let the schedule go stale while idle
   }
 
   if ((int32_t)(now - next_imu_us) >= 0) {
@@ -778,5 +1176,11 @@ void loop() {
     uint32_t period_ms = in_motion ? 250UL : 1000UL;
     next_status_ms = now_ms + period_ms;
     ble_status_tick();
+  }
+
+  // Re-checked fresh (imu_update() above may have just started a bump or
+  // tick) rather than reusing the value from the top of this iteration.
+  if (!audio_needs_tick()) {
+    waitForEvent();
   }
 }

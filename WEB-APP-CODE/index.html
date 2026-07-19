@@ -84,20 +84,25 @@
      image's own swatch (FFFFFF/F4F5F7/E5E7EA/B7BCC3/222529/FF6A00),
      same accent as Cosmic so the brand mark carries across both. */
   :root[data-skin="minimal"] {
-    --space: #ffffff;
-    --space-deep: #f4f5f7;
-    --slate: #f4f5f7;
-    --slate-raised: #e5e7ea;
+    /* Richer neutral ramp from the 2026-07-18 deep-handoff token pack
+       (tokens/colors.json) -- see BRANDING/reference/
+       power-core-deep-handoff-2026-07-18/. Card surfaces moved to pure
+       white (was a flat #f4f5f7) so cards read as sitting on the page
+       rather than blending into it. */
+    --space: #f5f5f2;
+    --space-deep: #fafaf8;
+    --slate: #ffffff;
+    --slate-raised: #e6e7ea;
     --orange-soft: #ffb27a;
     --blue: #0091d1;
     --violet: #8a3ff2;
     --magenta: #e0189f;
     --green: #1fa35a;
     --alert: #d6362d;
-    --ink: #222529;
-    --ink-dim: rgb(34 37 41 / 68%);
-    --ink-faint: rgb(34 37 41 / 42%);
-    --hairline: rgb(34 37 41 / 10%);
+    --ink: #1c2228;
+    --ink-dim: #707780;
+    --ink-faint: #9aa1a8;
+    --hairline: #e6e7ea;
     --header-bg: rgb(255 255 255 / 82%);
     --chip-bg: rgb(34 37 41 / 5%);
     --chip-bg-hover: rgb(34 37 41 / 9%);
@@ -458,6 +463,18 @@
     50% { transform: scale(1.045); filter: brightness(1.12); }
   }
 
+  .hero-photo {
+    display: none;
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-card);
+    box-shadow: 0 24px 54px rgba(20, 24, 28, .16);
+  }
+
+  /* Minimal: real product photo instead of the illustrated meteor shard. */
+  :root[data-skin="minimal"] .hero-stage { display: none; }
+  :root[data-skin="minimal"] .hero-photo { display: block; }
+
   @media (prefers-reduced-motion: reduce) {
     .core-orbit { animation: none; }
     .core-shard { animation: none; }
@@ -490,6 +507,23 @@
 
   @media (prefers-reduced-motion: reduce) {
     .reveal { opacity: 1; transform: none; transition: none; }
+  }
+
+  /* ============================================================
+     COLORWAYS SECTION (Minimal skin only)
+     ============================================================ */
+  .colorways-section {
+    display: none;
+    border-top: 1px solid var(--hairline);
+  }
+
+  :root[data-skin="minimal"] .colorways-section { display: block; }
+
+  .colorway-lineup {
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-card);
+    box-shadow: 0 10px 30px rgba(20, 24, 28, .08);
   }
 
   /* ============================================================
@@ -948,6 +982,16 @@
           </svg>
         </div>
       </div>
+
+      <!-- Minimal skin only -- real product photography instead of the
+           meteor-shard illustration above. See tokens/shadows.json's
+           "device" shadow in BRANDING/reference/power-core-deep-handoff-2026-07-18/. -->
+      <img
+        class="hero-photo"
+        src="images/power-core-floating-ion-white.jpg"
+        alt="Power Core device, Ion White colorway, floating on a light background"
+        width="1448" height="1086"
+      >
     </div>
   </section>
 
@@ -994,6 +1038,25 @@
         <span class="compat-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 20 15 5M5 20h4M15 5h3a2 2 0 0 1 0 4h-2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="20" r="1.6"/></svg>Scooters</span>
         <span class="compat-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 15h18l-2 3H5l-2-3Z" stroke-linejoin="round"/><circle cx="7" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg>Skateboards</span>
       </div>
+    </div>
+  </section>
+
+  <!-- COLORWAYS (Minimal skin only -- Cosmic's equivalent is the COLLECT
+       section below, 8 narrative Core types rather than 6 colorways) -->
+  <section class="colorways-section" id="colorways">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="eyebrow">Colorways</span>
+        <h2>Six shells. One signal.</h2>
+        <p>The same motion-activated core, in six finishes. Every colorway
+          shares the same sensing, sound, and Guardian Mode underneath.</p>
+      </div>
+      <img
+        class="colorway-lineup reveal"
+        src="images/power-core-color-lineup.jpg"
+        alt="Power Core in six colorways: Ion White, Bubblegum Pop, Rocket Blue, Sunburst, Grape Fizz, Mint Burst"
+        width="1448" height="1086"
+      >
     </div>
   </section>
 

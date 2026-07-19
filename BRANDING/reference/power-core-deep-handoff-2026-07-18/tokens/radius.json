@@ -1,0 +1,8 @@
+{
+  "button": "12px",
+  "input": "14px",
+  "card": "20px",
+  "panel": "30px",
+  "pill": "999px",
+  "device": "44% / 48%"
+}

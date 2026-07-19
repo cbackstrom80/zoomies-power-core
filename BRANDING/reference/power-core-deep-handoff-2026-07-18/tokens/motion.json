@@ -1,0 +1,27 @@
+{
+  "durations": {
+    "fast": "160ms",
+    "ui": "280ms",
+    "glow": "1800ms"
+  },
+  "easings": {
+    "standard": "cubic-bezier(.22,1,.36,1)",
+    "emphasized": "cubic-bezier(.2,1.4,.4,1)"
+  },
+  "animations": {
+    "glowPulse": {
+      "from": {
+        "transform": "scale(.96)",
+        "opacity": 0.72
+      },
+      "mid": {
+        "transform": "scale(1.05)",
+        "opacity": 1.0
+      },
+      "to": {
+        "transform": "scale(.96)",
+        "opacity": 0.72
+      }
+    }
+  }
+}

@@ -23,11 +23,45 @@ time; there is no runtime-writable audio storage yet.
 **BLE bring-up (Phase 2 minimum) is implemented and hardware-verified.**
 `src/main.cpp` advertises the Power Core service and implements Device Info
 (read), Live Status (notify, 4Hz riding / 1Hz idle), and Active Sound Slot
-(read/write, storage only — writing it doesn't change playback yet,
-deliberately deferred until sound packs are real). Not implemented: audio
-chunk transfer, transfer control, encounter event, real battery sensing
-(this board variant has no VBAT pin), real speed (still a motion-intensity
-proxy). See `../PLANNING/IMPLEMENTATION_PLAN.md` (Phase 2) and
+(read/write). Also implemented, **build-verified only, not yet tested on a
+real board**:
+
+- **Audio transfer** (`ble_audio_chunk`/`ble_transfer_control`) — a real
+  BLE chunk-upload protocol matching `BLEManager.swift`'s
+  `uploadAudio()`/`sendNextChunk()` exactly, backed by internal flash
+  (`Adafruit_LittleFS`/`InternalFS`). Deliberately right-sized to one
+  clip, up to `CUSTOM_CLIP_MAX_BYTES` (2.0s @ 16kHz/16-bit mono = 32,000
+  bytes) — not the full 3-custom-slot/6-second spec, which needs the
+  external 2MB QSPI flash chip. That chip has no driver in this Arduino
+  core; writing one is real low-level SPI NOR flash work (chip commands,
+  board-specific pin mapping) that needs a physical board to bring up,
+  not something to get right blind. A boot-time self-test
+  (`audio_storage_selftest()`) empirically verifies InternalFS can hold a
+  full-size clip before any upload is accepted, since the real size of
+  this board/bootloader's internal FS region wasn't confirmed ahead of
+  time. The uploaded clip plays on bump events when its slot
+  (`custom1`/`custom2`/`custom3`) is selected via the existing
+  `ble_active_sound` characteristic.
+- **Persistence** — active voice and voice entitlements now survive a
+  power cycle (written to `/settings.bin` on every change), instead of
+  resetting to defaults on every reset. Previously RAM-only.
+- **Watchdog** — an 8s hardware watchdog (raw `NRF_WDT` registers, not the
+  `nrfx_wdt` driver — whether that driver is actually compiled into this
+  build wasn't confirmed, so this talks to the always-present peripheral
+  registers directly instead of risking a link error) auto-resets the
+  chip if `loop()` ever hangs, rather than staying dark until a manual
+  reset.
+- **Low-power idle** — `loop()` now only busy-polls the 62µs audio
+  deadline while a sample is actually due (a bump, click, or voice
+  playing); otherwise it drops into `waitForEvent()` between ticks. A
+  parked, unridden toy is idle almost all the time it's powered on, so
+  this is where most of the real battery-life win is — verified to still
+  build clean, **not yet verified for actual current draw on a meter**.
+
+Not implemented: encounter event, real battery sensing (this board
+variant has no VBAT pin — needs a hardware revision, not a code fix), real
+speed (still a motion-intensity proxy). See
+`../PLANNING/IMPLEMENTATION_PLAN.md` (Phase 2) and
 `../PLANNING/BACKEND_INFRASTRUCTURE_PLAN.md` for what's next and how it's
 sequenced.
 

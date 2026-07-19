@@ -17,6 +17,9 @@ struct CoreHomeView: View {
                         header
                         coreHero
                         energyCard
+                        if PowerCoreTheme.activeSkin == .cleanMinimal {
+                            deviceStatusCard
+                        }
                         missionCard
                         nearbyCard
                         actionRow
@@ -54,12 +57,18 @@ struct CoreHomeView: View {
                 StatusPill(
                     title: connectionTitle,
                     systemImage: ble.connectionState.statusIcon,
-                    color: ble.connectionState.statusColor
+                    color: ble.connectionState.statusColor,
+                    pulse: isLiveConnected
                 )
             }
             .buttonStyle(.plain)
         }
         .padding(.top, 12)
+    }
+
+    private var isLiveConnected: Bool {
+        if case .connected = ble.connectionState { return true }
+        return false
     }
 
     private var coreHero: some View {
@@ -106,9 +115,28 @@ struct CoreHomeView: View {
         }
     }
 
+    /// Battery + last-ride summary, Minimal only -- stands in for the
+    /// mission/encounter cards below (hidden on Minimal, see those
+    /// properties) with something calmer: real device telemetry instead
+    /// of narrative hooks. Reuses the same MetricTile pairing GuardianView
+    /// already uses for Battery/Core, rather than inventing a new layout.
+    private var deviceStatusCard: some View {
+        HStack(spacing: 12) {
+            MetricTile(title: "Battery", value: "\(game.batteryPercent)%", systemImage: "battery.75percent", color: PowerCoreTheme.toxicGreen)
+            MetricTile(title: "Streak", value: lastRideSummary, systemImage: "clock.arrow.circlepath", color: PowerCoreTheme.energyBlue)
+        }
+    }
+
+    private var lastRideSummary: String {
+        game.profile.rideStreakDays > 0 ? "\(game.profile.rideStreakDays) DAY" : "NO RIDES YET"
+    }
+
+    /// Cosmic only -- Minimal drops the mission-of-the-day card from Home
+    /// (still reachable from the Missions tab, just not pushed at you on
+    /// every launch) as part of being deliberately less gamified.
     @ViewBuilder
     private var missionCard: some View {
-        if let mission = game.missions.first(where: { !$0.isComplete }) {
+        if PowerCoreTheme.activeSkin == .cosmicMeteor, let mission = game.missions.first(where: { !$0.isComplete }) {
             NeonCard(accent: PowerCoreTheme.cosmicViolet) {
                 VStack(alignment: .leading, spacing: 11) {
                     HStack {
@@ -134,29 +162,35 @@ struct CoreHomeView: View {
         }
     }
 
+    /// Cosmic only -- see missionCard's comment; the encounter/resonance
+    /// hook is the other big "gamified" Home element the Minimal skin
+    /// steers away from.
+    @ViewBuilder
     private var nearbyCard: some View {
-        Button { game.simulateEncounter() } label: {
-            NeonCard(accent: PowerCoreTheme.energyBlue) {
-                HStack(spacing: 13) {
-                    Image(systemName: "antenna.radiowaves.left.and.right")
-                        .font(.title2)
-                        .foregroundStyle(PowerCoreTheme.energyBlue)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("NEARBY CORE")
-                            .font(.caption.bold())
-                            .tracking(1)
+        if PowerCoreTheme.activeSkin == .cosmicMeteor {
+            Button { game.simulateEncounter() } label: {
+                NeonCard(accent: PowerCoreTheme.energyBlue) {
+                    HStack(spacing: 13) {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .font(.title2)
                             .foregroundStyle(PowerCoreTheme.energyBlue)
-                        Text("3 riders broadcasting nearby")
-                            .font(.subheadline)
-                            .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.68))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("NEARBY CORE")
+                                .font(.caption.bold())
+                                .tracking(1)
+                                .foregroundStyle(PowerCoreTheme.energyBlue)
+                            Text("3 riders broadcasting nearby")
+                                .font(.subheadline)
+                                .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.68))
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.5))
                     }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(PowerCoreTheme.textPrimary.opacity(0.5))
                 }
             }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 
     private var actionRow: some View {
@@ -176,13 +210,19 @@ struct CoreHomeView: View {
                 }
                 .buttonStyle(PrimaryGlowButtonStyle(color: accent))
 
-                Button { game.simulateEncounter() } label: {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.title3.bold())
-                        .foregroundStyle(PowerCoreTheme.cosmicViolet)
-                        .frame(width: 54, height: 54)
-                        .background(PowerCoreTheme.cosmicViolet.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PowerCoreTheme.cosmicViolet.opacity(0.35)))
+                // Cosmic only -- the last remaining encounter trigger on
+                // Home once nearbyCard is hidden on Minimal; keeping it
+                // here would leave a prominent gamified action sitting
+                // right next to Start Ride, contradicting the calmer intent.
+                if PowerCoreTheme.activeSkin == .cosmicMeteor {
+                    Button { game.simulateEncounter() } label: {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.title3.bold())
+                            .foregroundStyle(PowerCoreTheme.cosmicViolet)
+                            .frame(width: 54, height: 54)
+                            .background(PowerCoreTheme.cosmicViolet.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(PowerCoreTheme.cosmicViolet.opacity(0.35)))
+                    }
                 }
             }
         }

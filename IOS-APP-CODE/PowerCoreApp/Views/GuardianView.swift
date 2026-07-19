@@ -68,11 +68,11 @@ struct GuardianView: View {
     }
 
     private var crashCard: some View {
-        NeonCard(accent: PowerCoreTheme.alert) {
+        NeonCard(accent: PowerCoreTheme.glowAlert) {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.title)
-                    .foregroundStyle(PowerCoreTheme.alert)
+                    .foregroundStyle(PowerCoreTheme.glowAlert)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("CRASH ALERT")
                         .font(.headline.bold())

@@ -1,0 +1,7 @@
+{
+  "soft": "0 22px 70px rgba(20,24,28,.12)",
+  "card": "0 10px 30px rgba(20,24,28,.08)",
+  "glowSoft": "0 0 24px rgba(255,138,42,.22)",
+  "glowStrong": "0 0 48px rgba(255,138,42,.35)",
+  "device": "0 24px 54px rgba(20,24,28,.16)"
+}

@@ -65,7 +65,11 @@ enum PowerCoreBLE {
     static let defaultChunkSize = 180
 
     enum TransferCommand: UInt8 {
-        /// App -> device. Payload: [slotID: UInt8][totalSamples: UInt32 LE][pitchClass: UInt8]
+        /// App -> device. Payload: [slotID: UInt8][totalSamples: UInt32 LE].
+        /// (No pitchClass byte -- uploadAudio() below never sends one; this
+        /// comment previously claimed it did. DEVICE-FIRMWARE/src/main.cpp's
+        /// ble_transfer_control_write_callback() matches this real 6-byte
+        /// payload, not the old comment.)
         case beginUpload = 0x01
         /// App -> device. Sent after the final chunk.
         case endUpload = 0x02

@@ -1,0 +1,37 @@
+{
+  "idle": {
+    "ringColor": "#D9DDE2",
+    "intensity": 0.22,
+    "meaning": "Device idle but available"
+  },
+  "connected": {
+    "ringColor": "#31E28B",
+    "intensity": 0.55,
+    "meaning": "Device is paired and healthy"
+  },
+  "ride": {
+    "ringColor": "#FF8A2A",
+    "intensity": 0.68,
+    "meaning": "Motion active / live ride mode"
+  },
+  "guardian": {
+    "ringColor": "#00B7FF",
+    "intensity": 0.72,
+    "meaning": "Guardian protection armed"
+  },
+  "warning": {
+    "ringColor": "#FFB000",
+    "intensity": 0.65,
+    "meaning": "Low battery or caution"
+  },
+  "alert": {
+    "ringColor": "#FF5A36",
+    "intensity": 1.0,
+    "meaning": "Crash or urgent event"
+  },
+  "updating": {
+    "ringColor": "#9B5CFF",
+    "intensity": 0.55,
+    "meaning": "Firmware update / sync state"
+  }
+}

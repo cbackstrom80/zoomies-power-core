@@ -18,13 +18,13 @@ struct RideModeView: View {
                                 Text(game.isRiding ? "CORE ONLINE" : "READY FOR MOTION")
                                     .font(.caption.bold())
                                     .tracking(1.5)
-                                    .foregroundStyle(game.isRiding ? PowerCoreTheme.toxicGreen : PowerCoreTheme.textPrimary.opacity(0.58))
+                                    .foregroundStyle(game.isRiding ? PowerCoreTheme.glowRide : PowerCoreTheme.textPrimary.opacity(0.58))
                             }
                             Spacer()
                             StatusPill(
                                 title: game.isRiding ? "Live" : "Standby",
                                 systemImage: game.isRiding ? "wave.3.right" : "pause.fill",
-                                color: game.isRiding ? PowerCoreTheme.toxicGreen : .gray
+                                color: game.isRiding ? PowerCoreTheme.glowRide : .gray
                             )
                         }
                         .padding(.top, 12)

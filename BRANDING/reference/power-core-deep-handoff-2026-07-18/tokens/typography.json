@@ -1,0 +1,64 @@
+{
+  "fontFamilies": {
+    "display": [
+      "Michroma",
+      "Eurostile",
+      "Arial",
+      "sans-serif"
+    ],
+    "ui": [
+      "Inter",
+      "SF Pro Display",
+      "-apple-system",
+      "BlinkMacSystemFont",
+      "Segoe UI",
+      "sans-serif"
+    ]
+  },
+  "typeScale": {
+    "displayXL": {
+      "fontSize": "72px",
+      "lineHeight": "78px",
+      "letterSpacing": "0.02em",
+      "fontWeight": 400
+    },
+    "displayL": {
+      "fontSize": "56px",
+      "lineHeight": "60px",
+      "letterSpacing": "0.03em",
+      "fontWeight": 400
+    },
+    "headingL": {
+      "fontSize": "40px",
+      "lineHeight": "48px",
+      "fontWeight": 600
+    },
+    "headingM": {
+      "fontSize": "28px",
+      "lineHeight": "34px",
+      "fontWeight": 600
+    },
+    "bodyL": {
+      "fontSize": "20px",
+      "lineHeight": "30px",
+      "fontWeight": 400
+    },
+    "bodyM": {
+      "fontSize": "16px",
+      "lineHeight": "26px",
+      "fontWeight": 400
+    },
+    "bodyS": {
+      "fontSize": "14px",
+      "lineHeight": "22px",
+      "fontWeight": 400
+    },
+    "micro": {
+      "fontSize": "11px",
+      "lineHeight": "16px",
+      "fontWeight": 600,
+      "letterSpacing": "0.14em",
+      "textTransform": "uppercase"
+    }
+  }
+}
